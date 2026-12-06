@@ -1,0 +1,776 @@
+Project personal_os {
+  database_type: 'PostgreSQL'
+  Note: '''
+  Single-user personal task + knowledge app.
+  Borrows from: Notion (custom fields, views, nested pages), Obsidian (markdown notes,
+  wikilinks/backlinks, daily notes, tags), Jira (workflows, epics, sprints, points, links,
+  activity history), Trello (boards, checklists, covers, WIP limits), Tasker (contexts,
+  triggers -> conditions -> actions automations, location reminders).
+
+  Conventions
+  - No users table: there is exactly one owner. Auth lives in auth_config / passkeys / sessions.
+  - uuid primary keys (safe for offline sync / export / import).
+  - Polymorphic references (entity_type + entity_id) are NOT enforced by FKs; enforce in app code.
+  - Soft delete via deleted_at, archive via archived_at.
+  - "rank" columns are fractional-index strings (LexoRank style) for cheap drag-and-drop reordering.
+  '''
+}
+
+// ─────────────────────────────── ENUMS ───────────────────────────────
+
+enum entity_type {
+  task
+  note
+  project
+}
+
+enum priority {
+  none
+  low
+  medium
+  high
+  urgent
+}
+
+enum status_category {
+  todo
+  in_progress
+  done
+}
+
+enum project_status {
+  planned
+  active
+  paused
+  completed
+  archived
+}
+
+enum sprint_state {
+  planned
+  active
+  closed
+}
+
+enum link_type {
+  wikilink     // [[note]] style reference (Obsidian)
+  embed        // ![[note]] transclusion
+  blocks       // Jira: source blocks target
+  relates
+  duplicates
+}
+
+enum view_layout {
+  list
+  board
+  table
+  calendar
+  timeline
+  gantt
+  graph
+}
+
+enum field_type {
+  text
+  number
+  checkbox
+  date
+  select
+  multi_select
+  url
+  relation
+}
+
+enum recurrence_mode {
+  fixed             // every Monday regardless of completion
+  after_completion  // N days after I finish it
+}
+
+enum reminder_kind {
+  absolute
+  relative_to_due
+  location
+}
+
+enum time_entry_kind {
+  manual
+  timer
+  pomodoro
+}
+
+enum template_kind {
+  task
+  note
+  project
+  checklist
+}
+
+enum auth_method {
+  pin
+  passkey
+}
+
+enum auth_event_type {
+  pin_login
+  passkey_login
+  passkey_registered
+  passkey_revoked
+  pin_changed
+  logout
+  lockout
+}
+
+enum activity_source {
+  user
+  automation
+  recurrence
+  api
+}
+
+enum automation_trigger {
+  task_created
+  status_changed
+  due_approaching
+  overdue
+  schedule
+  time_of_day
+  location_enter
+  location_exit
+  manual
+}
+
+enum automation_action_type {
+  set_field
+  change_status
+  create_task
+  add_tag
+  move_to_project
+  send_notification
+  call_webhook
+}
+
+enum automation_run_status {
+  success
+  failed
+  skipped
+}
+
+// ─────────────────────────────── AUTH ───────────────────────────────
+
+Table auth_config {
+  id smallint [pk, default: 1, note: 'Singleton row. Add CHECK (id = 1) in the migration.']
+  pin_hash varchar [note: 'argon2id encoded string (salt + params included). Never store the PIN.']
+  pin_enabled boolean [not null, default: true]
+  failed_attempts int [not null, default: 0]
+  locked_until timestamptz [note: 'Exponential backoff after repeated failures']
+  pin_updated_at timestamptz
+  last_login_at timestamptz
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table passkeys {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null, note: 'e.g. "MacBook Touch ID", "YubiKey"']
+  credential_id varchar [not null, unique, note: 'WebAuthn credential ID, base64url']
+  public_key text [not null, note: 'COSE public key, base64url']
+  sign_count bigint [not null, default: 0]
+  transports jsonb [note: 'e.g. ["internal","usb","hybrid"]']
+  aaguid varchar
+  device_type varchar [note: 'singleDevice | multiDevice']
+  backed_up boolean [not null, default: false]
+  created_at timestamptz [not null, default: `now()`]
+  last_used_at timestamptz
+  revoked_at timestamptz
+}
+
+Table webauthn_challenges {
+  id uuid [pk, default: `gen_random_uuid()`]
+  challenge varchar [not null, unique]
+  purpose varchar [not null, note: 'registration | authentication']
+  expires_at timestamptz [not null]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  token_hash varchar [not null, unique, note: 'Hash of the session token; raw token only lives in the cookie']
+  method auth_method [not null]
+  passkey_id uuid [ref: > passkeys.id]
+  user_agent varchar
+  ip_address varchar
+  created_at timestamptz [not null, default: `now()`]
+  last_seen_at timestamptz
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+
+  indexes {
+    expires_at
+  }
+}
+
+Table auth_events {
+  id bigint [pk, increment]
+  event_type auth_event_type [not null]
+  success boolean [not null]
+  ip_address varchar
+  user_agent varchar
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table settings {
+  key varchar [pk, note: 'e.g. timezone, week_start, theme, default_view, notification prefs']
+  value jsonb [not null]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+// ─────────────────────── ORGANIZATION (spaces / projects) ───────────────────────
+
+Table spaces {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null, note: 'Life areas: Work, Personal, Side projects, Health...']
+  icon varchar
+  color varchar
+  rank varchar
+  archived_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table workflows {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null]
+  is_default boolean [not null, default: false]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table statuses {
+  id uuid [pk, default: `gen_random_uuid()`]
+  workflow_id uuid [not null, ref: > workflows.id]
+  name varchar [not null]
+  category status_category [not null, note: 'Lets reports treat custom statuses as todo / doing / done']
+  color varchar
+  wip_limit int [note: 'Kanban work-in-progress limit for the board column']
+  rank varchar [not null]
+
+  indexes {
+    (workflow_id, name) [unique]
+  }
+}
+
+Table status_transitions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  workflow_id uuid [not null, ref: > workflows.id]
+  from_status_id uuid [ref: > statuses.id, note: 'NULL = from any status']
+  to_status_id uuid [not null, ref: > statuses.id]
+  name varchar
+
+  indexes {
+    (from_status_id, to_status_id) [unique]
+  }
+}
+
+Table task_types {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null, unique, note: 'Task, Bug, Story, Epic, Idea, Errand...']
+  icon varchar
+  color varchar
+  is_container boolean [not null, default: false, note: 'true for Epic-like types that group other tasks']
+  rank varchar
+}
+
+Table projects {
+  id uuid [pk, default: `gen_random_uuid()`]
+  space_id uuid [ref: > spaces.id]
+  parent_id uuid [ref: > projects.id, note: 'Sub-projects / portfolios']
+  workflow_id uuid [ref: > workflows.id]
+  key varchar(10) [unique, note: 'Jira-style prefix, e.g. APP -> APP-12']
+  name varchar [not null]
+  description_md text
+  icon varchar
+  color varchar
+  cover_url varchar [note: 'Trello-style board background']
+  status project_status [not null, default: 'active']
+  next_task_number int [not null, default: 1, note: 'Counter used to mint task keys']
+  start_date date
+  due_date date
+  is_favorite boolean [not null, default: false]
+  rank varchar
+  archived_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    space_id
+    parent_id
+  }
+}
+
+Table sprints {
+  id uuid [pk, default: `gen_random_uuid()`]
+  project_id uuid [not null, ref: > projects.id]
+  name varchar [not null]
+  goal text
+  state sprint_state [not null, default: 'planned']
+  starts_on date
+  ends_on date
+  closed_at timestamptz
+}
+
+Table milestones {
+  id uuid [pk, default: `gen_random_uuid()`]
+  project_id uuid [not null, ref: > projects.id]
+  name varchar [not null]
+  due_date date
+  completed_at timestamptz
+}
+
+// ───────────────────────────────── TASKS ─────────────────────────────────
+
+Table recurrence_rules {
+  id uuid [pk, default: `gen_random_uuid()`]
+  rrule varchar [not null, note: 'RFC 5545, e.g. FREQ=WEEKLY;BYDAY=MO,TH']
+  mode recurrence_mode [not null, default: 'fixed']
+  timezone varchar
+  ends_on date
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table tasks {
+  id uuid [pk, default: `gen_random_uuid()`]
+  project_id uuid [ref: > projects.id, note: 'NULL = Inbox']
+  number int [note: 'Per-project counter -> key like APP-12. NULL for inbox items.']
+  type_id uuid [ref: > task_types.id]
+  parent_id uuid [ref: > tasks.id, note: 'Subtask, or child of an epic']
+  status_id uuid [ref: > statuses.id]
+  sprint_id uuid [ref: > sprints.id]
+  milestone_id uuid [ref: > milestones.id]
+  recurrence_id uuid [ref: > recurrence_rules.id]
+
+  title varchar [not null]
+  content_md text [note: 'Description in markdown (supports [[wikilinks]])']
+  content_json jsonb [note: 'Optional rich-editor document (Notion-style blocks)']
+  priority priority [not null, default: 'none']
+  rank varchar [note: 'Order within its status column / list']
+
+  story_points numeric(5,1)
+  estimate_minutes int
+  start_date date
+  due_at timestamptz
+  due_has_time boolean [not null, default: false]
+  scheduled_for date [note: 'The day I plan to work on it (separate from the deadline)']
+  snoozed_until timestamptz
+  completed_at timestamptz
+
+  cover_url varchar
+  is_pinned boolean [not null, default: false]
+  archived_at timestamptz
+  deleted_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (project_id, number) [unique]
+    (status_id, rank)
+    parent_id
+    sprint_id
+    due_at
+    scheduled_for
+    completed_at
+  }
+}
+
+Table checklists {
+  id uuid [pk, default: `gen_random_uuid()`]
+  task_id uuid [not null, ref: > tasks.id]
+  title varchar [not null]
+  rank varchar
+}
+
+Table checklist_items {
+  id uuid [pk, default: `gen_random_uuid()`]
+  checklist_id uuid [not null, ref: > checklists.id]
+  content varchar [not null]
+  is_done boolean [not null, default: false]
+  done_at timestamptz
+  due_at timestamptz
+  rank varchar
+}
+
+Table contexts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null, unique, note: 'GTD / Tasker-style: @home, @phone, @errands, @deep-work']
+  icon varchar
+  color varchar
+  rule jsonb [note: 'Optional auto-activation: location, wifi, time window']
+}
+
+Table task_contexts {
+  task_id uuid [not null, ref: > tasks.id]
+  context_id uuid [not null, ref: > contexts.id]
+
+  indexes {
+    (task_id, context_id) [pk]
+  }
+}
+
+Table reminders {
+  id uuid [pk, default: `gen_random_uuid()`]
+  task_id uuid [not null, ref: > tasks.id]
+  kind reminder_kind [not null]
+  remind_at timestamptz [note: 'For absolute reminders; computed for relative ones']
+  offset_minutes int [note: 'Before due_at, for relative_to_due']
+  latitude numeric(9,6)
+  longitude numeric(9,6)
+  radius_m int
+  sent_at timestamptz
+  dismissed_at timestamptz
+  snoozed_until timestamptz
+
+  indexes {
+    (remind_at, sent_at)
+  }
+}
+
+Table time_entries {
+  id uuid [pk, default: `gen_random_uuid()`]
+  task_id uuid [not null, ref: > tasks.id]
+  kind time_entry_kind [not null, default: 'timer']
+  started_at timestamptz [not null]
+  ended_at timestamptz [note: 'NULL = timer still running']
+  duration_seconds int
+  note varchar
+
+  indexes {
+    (task_id, started_at)
+  }
+}
+
+Table habits {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null]
+  icon varchar
+  color varchar
+  rrule varchar [note: 'Schedule, e.g. FREQ=DAILY']
+  target_count int [not null, default: 1]
+  archived_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table habit_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  habit_id uuid [not null, ref: > habits.id]
+  log_date date [not null]
+  count int [not null, default: 1]
+  note varchar
+
+  indexes {
+    (habit_id, log_date) [unique]
+  }
+}
+
+// ──────────────────────────── KNOWLEDGE (notes) ────────────────────────────
+
+Table folders {
+  id uuid [pk, default: `gen_random_uuid()`]
+  parent_id uuid [ref: > folders.id]
+  name varchar [not null]
+  rank varchar
+
+  indexes {
+    (parent_id, name) [unique]
+  }
+}
+
+Table notes {
+  id uuid [pk, default: `gen_random_uuid()`]
+  folder_id uuid [ref: > folders.id]
+  parent_id uuid [ref: > notes.id, note: 'Nested pages (Notion)']
+  project_id uuid [ref: > projects.id, note: 'Optional: note belongs to a project']
+  title varchar [not null]
+  slug varchar [unique, note: 'Used to resolve [[wikilinks]]']
+  aliases jsonb [note: 'Alternate names that also resolve wikilinks (Obsidian)']
+  frontmatter jsonb [note: 'Obsidian-style properties / YAML front matter']
+  content_md text [not null, default: '']
+  content_json jsonb
+  icon varchar
+  cover_url varchar
+  is_daily boolean [not null, default: false]
+  daily_date date [unique, note: 'One daily note per date']
+  is_pinned boolean [not null, default: false]
+  rank varchar
+  archived_at timestamptz
+  deleted_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    folder_id
+    parent_id
+    project_id
+  }
+  Note: 'Add a full-text index in the migration: GIN on to_tsvector(title || content_md).'
+}
+
+Table note_versions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  note_id uuid [not null, ref: > notes.id]
+  title varchar [not null]
+  content_md text [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (note_id, created_at)
+  }
+}
+
+Table links {
+  id uuid [pk, default: `gen_random_uuid()`]
+  source_type entity_type [not null]
+  source_id uuid [not null]
+  target_type entity_type
+  target_id uuid [note: 'NULL = unresolved wikilink (target does not exist yet)']
+  target_title varchar [note: 'Raw text inside [[...]]; used to resolve later']
+  type link_type [not null, default: 'wikilink']
+  alias_text varchar [note: '[[target|alias]]']
+  context_snippet varchar [note: 'Surrounding text, shown in the backlinks panel']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (source_type, source_id)
+    (target_type, target_id) [note: 'Backlinks + graph view']
+  }
+  Note: 'One table for wikilinks, embeds and Jira-style task relations. Rebuilt from content_md on save.'
+}
+
+// ──────────────────────────── CROSS-CUTTING ────────────────────────────
+
+Table tags {
+  id uuid [pk, default: `gen_random_uuid()`]
+  parent_id uuid [ref: > tags.id, note: 'Nested tags: work/clients/acme']
+  name varchar [not null]
+  path varchar [not null, unique, note: 'Full path, e.g. work/clients/acme']
+  color varchar
+}
+
+Table taggings {
+  tag_id uuid [not null, ref: > tags.id]
+  entity_type entity_type [not null]
+  entity_id uuid [not null]
+
+  indexes {
+    (tag_id, entity_type, entity_id) [pk]
+    (entity_type, entity_id)
+  }
+}
+
+Table attachments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  entity_type entity_type [not null]
+  entity_id uuid [not null]
+  filename varchar [not null]
+  mime_type varchar
+  size_bytes bigint
+  storage_path varchar [not null]
+  sha256 varchar [note: 'Dedupe identical files']
+  is_cover boolean [not null, default: false]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (entity_type, entity_id)
+  }
+}
+
+Table comments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  entity_type entity_type [not null]
+  entity_id uuid [not null]
+  parent_id uuid [ref: > comments.id]
+  body_md text [not null]
+  created_at timestamptz [not null, default: `now()`]
+  edited_at timestamptz
+
+  indexes {
+    (entity_type, entity_id, created_at)
+  }
+}
+
+Table activity_log {
+  id bigint [pk, increment]
+  entity_type entity_type [not null]
+  entity_id uuid [not null]
+  action varchar [not null, note: 'created | updated | moved | completed | deleted | restored']
+  field varchar
+  old_value jsonb
+  new_value jsonb
+  source activity_source [not null, default: 'user']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (entity_type, entity_id, created_at)
+    created_at
+  }
+  Note: 'Jira-style history; also powers "what did I do this week" and undo.'
+}
+
+Table custom_fields {
+  id uuid [pk, default: `gen_random_uuid()`]
+  project_id uuid [ref: > projects.id, note: 'NULL = global field']
+  applies_to entity_type [not null, default: 'task']
+  name varchar [not null]
+  type field_type [not null]
+  options jsonb [note: 'Select options, number format, relation target...']
+  is_required boolean [not null, default: false]
+  rank varchar
+
+  indexes {
+    (project_id, applies_to, name) [unique]
+  }
+}
+
+Table custom_field_values {
+  id uuid [pk, default: `gen_random_uuid()`]
+  field_id uuid [not null, ref: > custom_fields.id]
+  entity_type entity_type [not null]
+  entity_id uuid [not null]
+  value jsonb
+
+  indexes {
+    (field_id, entity_id) [unique]
+    (entity_type, entity_id)
+  }
+}
+
+Table views {
+  id uuid [pk, default: `gen_random_uuid()`]
+  project_id uuid [ref: > projects.id, note: 'NULL = global view (Today, Upcoming, All tasks...)']
+  name varchar [not null]
+  entity_type entity_type [not null, default: 'task']
+  layout view_layout [not null, default: 'list']
+  filter jsonb [note: 'Structured filter tree']
+  query text [note: 'Optional JQL-like text query']
+  sort jsonb
+  group_by varchar [note: 'status | priority | due | tag | custom field id...']
+  visible_fields jsonb
+  is_default boolean [not null, default: false]
+  is_pinned boolean [not null, default: false]
+  rank varchar
+}
+
+Table templates {
+  id uuid [pk, default: `gen_random_uuid()`]
+  kind template_kind [not null]
+  name varchar [not null]
+  content jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+// ───────────────────── AUTOMATION (Tasker-style) ─────────────────────
+
+Table automations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar [not null]
+  is_enabled boolean [not null, default: true]
+  trigger automation_trigger [not null]
+  trigger_config jsonb [note: 'Cron, location + radius, status id, minutes before due...']
+  conditions jsonb [note: 'All/any rules: project, tag, priority, context, time window...']
+  last_run_at timestamptz
+  run_count int [not null, default: 0]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table automation_actions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  automation_id uuid [not null, ref: > automations.id]
+  position int [not null]
+  type automation_action_type [not null]
+  config jsonb [not null]
+
+  indexes {
+    (automation_id, position) [unique]
+  }
+}
+
+Table automation_runs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  automation_id uuid [not null, ref: > automations.id]
+  entity_type entity_type
+  entity_id uuid
+  status automation_run_status [not null]
+  error text
+  started_at timestamptz [not null, default: `now()`]
+  finished_at timestamptz
+
+  indexes {
+    (automation_id, started_at)
+  }
+}
+
+Table push_subscriptions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  endpoint varchar [not null, unique]
+  p256dh varchar [not null]
+  auth_key varchar [not null]
+  device_name varchar
+  created_at timestamptz [not null, default: `now()`]
+}
+
+// ───────────────────────────── TABLE GROUPS ─────────────────────────────
+
+TableGroup auth {
+  auth_config
+  passkeys
+  webauthn_challenges
+  sessions
+  auth_events
+  settings
+}
+
+TableGroup organization {
+  spaces
+  projects
+  workflows
+  statuses
+  status_transitions
+  task_types
+  sprints
+  milestones
+}
+
+TableGroup tasks_group {
+  tasks
+  recurrence_rules
+  checklists
+  checklist_items
+  contexts
+  task_contexts
+  reminders
+  time_entries
+  habits
+  habit_logs
+}
+
+TableGroup knowledge {
+  folders
+  notes
+  note_versions
+  links
+}
+
+TableGroup shared {
+  tags
+  taggings
+  attachments
+  comments
+  activity_log
+  custom_fields
+  custom_field_values
+  views
+  templates
+}
+
+TableGroup automation {
+  automations
+  automation_actions
+  automation_runs
+  push_subscriptions
+}
