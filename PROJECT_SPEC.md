@@ -1,6 +1,6 @@
-# Personal OS — Project Spec (instructions for the AI building this)
+# tasker — Project Spec (instructions for the AI building this)
 
-Working name: **Personal OS**. A private, single-user task + notes app that combines the best ideas of Notion, Obsidian, Jira, Trello and Tasker. It is for **one person only (the owner)**, hosted on **Cloudflare Workers**, and must be usable **from anywhere** (phone, laptop, any browser) as an installable PWA.
+Working name: **tasker**. A private, single-user task + notes app that combines the best ideas of Notion, Obsidian, Jira, Trello and Tasker. It is for **one person only (the owner)**, hosted on **Cloudflare Workers**, and must be usable **from anywhere** (phone, laptop, any browser) as an installable PWA.
 
 Read this whole file before writing code. When this file and your habits disagree, this file wins. If something is ambiguous, ask one short question or pick the simplest option and state your assumption in your reply.
 
@@ -56,7 +56,7 @@ There is no user account. The app is locked until the owner proves identity.
 ### PIN login
 - Login page has one PIN field. PIN is at least 6 digits (allow longer / alphanumeric passphrase).
 - Store only a salted hash in `auth_config.pin_hash`. Never log or store the PIN.
-- Hash with **Argon2id** if it fits the Worker CPU budget, otherwise **PBKDF2-SHA256 via WebCrypto** with a high iteration count. Add a server-side **pepper** stored as a Worker secret.
+- Hash with **Argon2id** if it fits the Worker CPU budget, otherwise **PBKDF2-SHA256 via WebCrypto** with a high iteration count. Add a server-side **pepper** stored as a Worker secret. Note: Workers' WebCrypto caps PBKDF2 at **100,000 iterations** (platform CPU guard) — use exactly that; it is the strongest allowed.
 - Note: the Workers Free plan has a very small CPU limit per request, so strong password hashing may need the **Workers Paid plan** ($5/month). Assume Paid.
 - Lockout: increment `failed_attempts` on each wrong PIN; apply exponential backoff using `locked_until`. Reset on success. Log every attempt in `auth_events`.
 - Compare hashes in constant time. Return the same generic error for every failure.
@@ -64,7 +64,7 @@ There is no user account. The app is locked until the owner proves identity.
 ### Passkeys (WebAuthn)
 - Registration and login use WebAuthn. Store credentials in `passkeys` (credential id, public key, sign count, transports).
 - Challenges live in `webauthn_challenges` with a short expiry and are single use.
-- RP ID and allowed origin come from environment variables (production domain), not hardcoded.
+- RP ID and allowed origin come from environment variables (production domain), not hardcoded: `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN` (comma-separated allowlist); optional `WEBAUTHN_RP_NAME`.
 - The owner can list, rename and revoke passkeys in Settings. Keep at least one login method enabled at all times (never allow locking yourself out).
 - Registering the first passkey requires an active PIN session.
 
