@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tasker",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-06",
+  // Host at https://tasker.timny.dev. Cloudflare creates and manages the
+  // custom-domain DNS record + certificate when `timny.dev` is in this account.
+  "routes": [
+    {
+      "pattern": "tasker.timny.dev",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "WEBAUTHN_RP_ID": "tasker.timny.dev",
+    "WEBAUTHN_ORIGIN": "https://tasker.timny.dev",
+    "WEBAUTHN_RP_NAME": "tasker"
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Every request enters the Worker so security headers cover the SPA too;
+    // non-/api/* paths are forwarded to the ASSETS binding in worker/index.ts
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true
+  },
+  // Replace <HYPERDRIVE_ID> after creating it:
+  //   npx wrangler hyperdrive create tasker-db --connection-string="<supabase pooler url>"
+  // Local dev gets its connection string from the environment variable
+  // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE — the dev:api
+  // npm script sets it from SUPABASE_DB_URL in .dev.vars.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "ca696396551046dfbafa88cc4d74f6ee"
+    }
+  ]
+}

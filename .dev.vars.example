@@ -1,0 +1,21 @@
+# Copy to .dev.vars (gitignored) for local development.
+# Production secrets are set with `wrangler secret put <NAME>`.
+
+# One-time setup token for POST /api/setup (first-run PIN creation)
+SETUP_TOKEN=change-me-setup-token
+
+# Server-side pepper mixed into the PIN hash (never committed anywhere else)
+PIN_PEPPER=change-me-pepper
+
+# Passkeys (WebAuthn). Required only when passkeys are enabled.
+# Production example: WEBAUTHN_RP_ID=example.com
+#                     WEBAUTHN_ORIGIN=https://example.com
+WEBAUTHN_RP_ID=localhost
+WEBAUTHN_ORIGIN=http://localhost:5173
+WEBAUTHN_RP_NAME=tasker
+
+# Local dev database connection string (read by the dev:api script to emulate
+# Hyperdrive). Local auth is `trust`, so the password is a placeholder — but
+# Hyperdrive requires user:password@host in the URL.
+# Remote: use your Supabase pooler URL (Session/Transaction pooler, port 6543/5432)
+SUPABASE_DB_URL=postgres://user:password@127.0.0.1:5432/personal_os_dev

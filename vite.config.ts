@@ -1,11 +1,43 @@
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import ui from "@nuxt/ui/vite";
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  // The API runs on wrangler dev (npm run dev:api); proxy /api so the SPA
+  // talks to it same-origin in development, exactly like in production.
+  // The CSRF guard compares the Origin host with the request host; through
+  // the proxy those differ (localhost:5173 vs 127.0.0.1:8787), so point both
+  // at the API host — production is untouched (same origin).
+  server: {
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            proxyReq.setHeader("Origin", "http://127.0.0.1:8787");
+          });
+        },
+      },
+    },
+  },
   plugins: [
     vue(),
     ui({
+      // Bundle every discovered `i-tabler-*` icon from the local
+      // `@iconify-json/tabler` package. Keep production strict-CSP: no
+      // runtime requests to Iconify APIs, no third-party scripts.
+      icon: {
+        clientBundle: {
+          scan: true,
+        },
+      },
       ui: {
         colors: {
           neutral: "neutral",
