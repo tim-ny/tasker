@@ -1,8 +1,0 @@
-{
-  "name": "tasker-db-test",
-  "main": "worker/db-test.tmp.ts",
-  "compatibility_date": "2026-12-06",
-  "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
-  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "9086842317cb46b284c3064e6e83379c" }]
-}

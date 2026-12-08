@@ -1,7 +1,7 @@
 /** Environment bindings for the tasker Worker (see wrangler.jsonc / .dev.vars). */
 export interface Env {
-  /** Hyperdrive binding to Supabase Postgres (pooler connection). */
-  HYPERDRIVE: Hyperdrive;
+  /** Cloudflare D1 database; accessed only from the Worker. */
+  DB: D1Database;
   /** One-time token required by POST /api/setup. */
   SETUP_TOKEN: string;
   /** Server-side pepper mixed into the PIN hash. */

@@ -246,7 +246,7 @@ function dueLabel(task: TaskDto): string {
               size="xs"
               class="w-full"
               :aria-label="`Move ${task.title} to status`"
-              @update:model-value="(value) => moveToStatus(task.id, value)"
+              @update:model-value="(value: unknown) => moveToStatus(task.id, value)"
             />
 
           </div>
