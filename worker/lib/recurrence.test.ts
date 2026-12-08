@@ -35,9 +35,9 @@ describe("calendar recurrence", () => {
   });
 
   it.each([
-    [{ frequency: "daily" }, "2024-02-28", "2024-02-29"],
+    [{ frequency: "daily" }, "2024-02-28", "2024-03-02"],
     [{ frequency: "weekly" }, "2024-02-28", "2024-03-06"],
-    [{ frequency: "monthly" }, "2024-01-31", "2024-02-29"],
+    [{ frequency: "monthly" }, "2024-01-31", "2024-03-31"],
   ] as const)("advances scheduledFor for %s recurrence", (recurrence, scheduledFor, expected) => {
     expect(
       nextOccurrenceSchedule(
@@ -47,6 +47,26 @@ describe("calendar recurrence", () => {
         "2024-03-01",
       ).scheduledFor,
     ).toBe(expected);
+  });
+
+  it("rolls missed fixed occurrences forward instead of creating past recurrences", () => {
+    expect(
+      nextOccurrenceSchedule(
+        { scheduledFor: "2024-01-01", dueAt: null },
+        { frequency: "daily" },
+        new Date("2024-01-04T12:00:00.000Z"),
+        "2024-01-04",
+      ).scheduledFor,
+    ).toBe("2024-01-05");
+
+    expect(
+      nextOccurrenceSchedule(
+        { scheduledFor: null, dueAt: new Date("2024-01-01T10:00:00.000Z") },
+        { frequency: "daily" },
+        new Date("2024-01-04T12:00:00.000Z"),
+        "2024-01-04",
+      ).dueAt?.toISOString(),
+    ).toBe("2024-01-05T10:00:00.000Z");
   });
 
   it("schedules N days after completion using the owner's completion date", () => {

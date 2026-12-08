@@ -10,7 +10,7 @@ const auth = useAuthStore();
 const pin = ref("");
 
 function onPinInput(value: string | number | null) {
-  pin.value = String(value ?? "").replace(/\D/g, "");
+  pin.value = String(value ?? "");
 }
 
 async function submit() {
@@ -50,10 +50,9 @@ async function submitPasskey() {
           :model-value="pin"
           type="password"
           class="w-full"
-          inputmode="numeric"
-          pattern="[0-9]*"
+          inputmode="text"
           autocomplete="current-password"
-          placeholder="••••"
+          placeholder="PIN or passphrase"
           autofocus
           @update:model-value="onPinInput"
         />

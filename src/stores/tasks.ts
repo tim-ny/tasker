@@ -133,6 +133,16 @@ export const useTasksStore = defineStore("tasks", {
       }
     },
 
+    async reorder(id: string, target: { statusId: string | null; index: number }) {
+      try {
+        await api.patch(`/api/tasks/${id}/reorder`, target);
+        await this.refreshAll();
+      } catch (e) {
+        await this.refreshAll().catch(() => undefined); // reconcile failed local DnD
+        throw e;
+      }
+    },
+
     async remove(id: string) {
       const beforeLists = clone(this.lists);
       const beforeDetail = this.detailTask;

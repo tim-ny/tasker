@@ -53,6 +53,14 @@ function setViewType(value: TaskViewType) {
   }
 }
 
+async function reorderTask(taskId: string, statusId: string | null, index: number) {
+  try {
+    await taskStore.reorder(taskId, { statusId, index });
+  } catch {
+    toast.add({ title: "Could not reorder the task.", color: "error" });
+  }
+}
+
 async function moveTask(taskId: string, statusId: string | null) {
   const task = props.tasks.find((item) => item.id === taskId);
   if (!task || task.statusId === statusId) return;
@@ -110,6 +118,7 @@ onMounted(async () => {
       :loading="loading"
       @select="emit('select', $event)"
       @move="moveTask"
+      @reorder="reorderTask"
     />
     <template v-else>
       <div v-if="loading && tasks.length === 0" class="space-y-2 px-3 sm:px-4" aria-busy="true">

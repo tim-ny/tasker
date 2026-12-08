@@ -26,6 +26,7 @@ const task = computed(() => tasks.detailTask);
  * `nullableValue` but self-contained.
  */
 const NONE = "__none__";
+const RECURRENCE_REQUIRES_SCHEDULE = "Recurring tasks need a scheduled day or due date.";
 
 type RepeatMode = "none" | Recurrence["frequency"];
 
@@ -38,11 +39,14 @@ const priority = ref<Priority>("none");
 const dueDate = shallowRef<DateValue | undefined>(undefined);   // CalendarDate picker value
 const dueTime = shallowRef<Time | undefined>(undefined);         // Time picker value (optional)
 const renderedDue = shallowRef<{ dueAt: string | null; dueHasTime: boolean }>({ dueAt: null, dueHasTime: false });
+const originalSnapshot = shallowRef("");
+let lastSyncedId: string | null = null;
 const scheduledFor = shallowRef<CalendarDate | undefined>(undefined); // "do date" picker value
 const tagsModel = shallowRef<string[]>([]);
 const projectId = ref(NONE); // NONE = the "Inbox" item
 const repeat = ref<RepeatMode>("none");
 const repeatDays = ref(1);
+const hasSchedule = computed(() => Boolean(scheduledFor.value || dueDate.value));
 const completed = ref(false);
 const saving = ref(false);
 const showDeleteConfirm = ref(false);
@@ -68,14 +72,46 @@ function syncFromTask(t: TaskDto | null) {
   repeatDays.value = t.recurrence?.frequency === "after_completion" ? t.recurrence.days : 1;
   completed.value = t.completedAt !== null;
   renderedDue.value = currentDue();
+  originalSnapshot.value = draftSnapshot();
 }
 
-watch(() => tasks.detailTask, syncFromTask, { immediate: true });
+function draftSnapshot(): string {
+  return JSON.stringify({
+    title: title.value,
+    description: description.value,
+    statusId: statusId.value,
+    priority: priority.value,
+    due: currentDue(),
+    scheduledFor: scheduledFor.value ? scheduledFor.value.toString() : null,
+    tags: currentTags(),
+    projectId: projectId.value,
+    repeat: repeat.value,
+    repeatDays: repeatDays.value,
+    completed: completed.value,
+  });
+}
+
+function hasUnsavedChanges(): boolean {
+  return originalSnapshot.value !== "" && draftSnapshot() !== originalSnapshot.value;
+}
+
+function onDetailTaskChange(t: TaskDto | null): void {
+  if (!t) return;
+  const idChanged = lastSyncedId !== t.id;
+  if (!idChanged && hasUnsavedChanges()) return; // don't clobber a draft
+  syncFromTask(t);
+  lastSyncedId = t.id;
+}
+
+watch(() => tasks.detailTask, onDetailTaskChange, { immediate: true });
 
 // Statuses/projects are needed by the selects; load once per session
 watch(open, (isOpen) => {
   if (isOpen) void org.load();
-  else showDeleteConfirm.value = false;
+  else {
+    showDeleteConfirm.value = false;
+    lastSyncedId = null;
+  }
 });
 
 const statusItems = computed(() => [
@@ -186,6 +222,10 @@ async function updateTask() {
   if (nextScheduledFor !== original.scheduledFor) patch.scheduledFor = nextScheduledFor;
 
   const nextRecurrence = currentRecurrence();
+  if (nextRecurrence && !nextScheduledFor && !nextDue.dueAt) {
+    toast.add({ title: RECURRENCE_REQUIRES_SCHEDULE, color: "error" });
+    return;
+  }
   if (JSON.stringify(nextRecurrence) !== JSON.stringify(original.recurrence)) patch.recurrence = nextRecurrence;
 
   const nextProjectId = projectId.value === NONE ? null : projectId.value;
@@ -324,6 +364,7 @@ async function removeTask() {
               class="w-full"
               :items="repeatItems"
               value-key="value"
+              :disabled="!hasSchedule"
             />
           </UFormField>
         </div>

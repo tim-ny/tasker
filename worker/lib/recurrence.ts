@@ -84,6 +84,30 @@ function advanceDate(value: string, recurrence: Exclude<Recurrence, { frequency:
   return addMonthsToDate(value, 1);
 }
 
+/** Roll a fixed schedule forward until its next occurrence is not in the past. */
+function advanceDateUntilAfter(
+  value: string,
+  recurrence: Exclude<Recurrence, { frequency: "after_completion" }>,
+  completionDate: string,
+): string {
+  if (recurrence.frequency === "monthly") return advanceMonthlyDateUntilAfter(value, completionDate);
+
+  let next = advanceDate(value, recurrence);
+  while (next <= completionDate) next = advanceDate(next, recurrence);
+  return next;
+}
+
+/** Advance N months from the original day, clamping short months without drift. */
+function advanceMonthlyDateUntilAfter(value: string, completionDate: string): string {
+  let months = 1;
+  let next = addMonthsToDate(value, months);
+  while (next <= completionDate) {
+    months++;
+    next = addMonthsToDate(value, months);
+  }
+  return next;
+}
+
 function addMonthsToTimestamp(value: Date, months: number): Date {
   const year = value.getUTCFullYear();
   const month = value.getUTCMonth();
@@ -111,6 +135,32 @@ function advanceTimestamp(value: Date, recurrence: Exclude<Recurrence, { frequen
   return addMonthsToTimestamp(value, 1);
 }
 
+/** Roll a fixed schedule forward until its next occurrence is not in the past. */
+function advanceTimestampUntilAfter(
+  value: Date,
+  recurrence: Exclude<Recurrence, { frequency: "after_completion" }>,
+  completedAt: Date,
+): Date {
+  if (recurrence.frequency === "monthly") return advanceMonthlyTimestampUntilAfter(value, completedAt);
+
+  const completedAtMs = completedAt.getTime();
+  let next = advanceTimestamp(value, recurrence);
+  while (next.getTime() <= completedAtMs) next = advanceTimestamp(next, recurrence);
+  return next;
+}
+
+/** Advance N months from the original day, clamping short months without drift. */
+function advanceMonthlyTimestampUntilAfter(value: Date, completedAt: Date): Date {
+  const completedAtMs = completedAt.getTime();
+  let months = 1;
+  let next = addMonthsToTimestamp(value, months);
+  while (next.getTime() <= completedAtMs) {
+    months++;
+    next = addMonthsToTimestamp(value, months);
+  }
+  return next;
+}
+
 /**
  * Compute schedule fields for the next occurrence. Existing scheduled/due
  * fields are retained when present; recurrence never invents an extra field.
@@ -132,7 +182,7 @@ export function nextOccurrenceSchedule(
   }
 
   return {
-    scheduledFor: scheduledFor ? advanceDate(scheduledFor, recurrence) : scheduledFor,
-    dueAt: dueAt ? advanceTimestamp(dueAt, recurrence) : dueAt,
+    scheduledFor: scheduledFor ? advanceDateUntilAfter(scheduledFor, recurrence, completionDate) : scheduledFor,
+    dueAt: dueAt ? advanceTimestampUntilAfter(dueAt, recurrence, completedAt) : dueAt,
   };
 }

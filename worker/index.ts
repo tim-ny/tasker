@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
 import { RouteError } from "./lib/http";
+import { serverErrorLog } from "./lib/logging";
 import { requireSession, type AuthVariables } from "./middleware/auth";
 import { csrfGuard, securityHeaders } from "./middleware/security";
 import { authRoutes } from "./routes/auth";
@@ -68,7 +69,7 @@ app.onError((err, c) => {
   if (err instanceof RouteError) {
     return c.json({ error: { code: err.code, message: err.message } }, err.status);
   }
-  console.error(err);
+  console.error(serverErrorLog(err));
   if (path.startsWith("/api/")) {
     return c.json({ error: { code: "internal", message: "Internal server error." } }, 500);
   }

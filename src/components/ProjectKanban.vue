@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { formatDue } from "@/lib/date";
+import { formatDue, formatDayKey } from "@/lib/date";
 import type { Priority, StatusCategory, StatusDto, TaskDto } from "../../shared/schemas/tasks";
 
 /** Per-project Kanban board backed by the project's workflow statuses. */
@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [task: TaskDto];
   move: [taskId: string, statusId: string | null];
+  reorder: [taskId: string, statusId: string | null, index: number];
 }>();
 
 const NO_STATUS = "__no_status__";
@@ -43,6 +44,11 @@ const columns = computed<KanbanColumn[]>(() => {
   if (result.length === 0) result.push(noStatus);
   return result;
 });
+
+const statusItems = computed(() => [
+  { value: NO_STATUS, label: "No status" },
+  ...props.statuses.map((status) => ({ value: status.id, label: status.name })),
+]);
 
 function tasksFor(columnId: string): TaskDto[] {
   if (columnId === NO_STATUS) {
@@ -88,6 +94,55 @@ function onDragEnd() {
   dropTargetId.value = null;
 }
 
+function reorderWithinColumn(taskId: string, columnId: string, direction: -1 | 1): void {
+  const list = sortedTasks(columnId);
+  const currentIndex = list.findIndex((task) => task.id === taskId);
+  if (currentIndex === -1) return;
+
+  const nextIndex = currentIndex + direction;
+  if (nextIndex < 0 || nextIndex >= list.length) return;
+
+  emit("reorder", taskId, statusIdForColumn(columnId), nextIndex);
+}
+
+function moveToAdjacentColumn(task: TaskDto, columnId: string, direction: -1 | 1): void {
+  const currentColumnIndex = columns.value.findIndex((column) => column.id === columnId);
+  const target = columns.value[currentColumnIndex + direction];
+  if (!target) return;
+  emit("move", task.id, statusIdForColumn(target.id));
+}
+
+function moveToStatus(taskId: string, value: unknown): void {
+  const statusId = value === NO_STATUS || value === null || value === undefined ? null : String(value);
+  emit("move", taskId, statusId);
+}
+
+function canReorder(task: TaskDto, columnId: string, direction: -1 | 1): boolean {
+  const list = sortedTasks(columnId);
+  const currentIndex = list.findIndex((item) => item.id === task.id);
+  if (currentIndex === -1) return false;
+  const nextIndex = currentIndex + direction;
+  return nextIndex >= 0 && nextIndex < list.length;
+}
+
+function onCardKeydown(event: KeyboardEvent, task: TaskDto, columnId: string): void {
+  if (event.target !== event.currentTarget || !event.shiftKey) return;
+
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    reorderWithinColumn(task.id, columnId, -1);
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    reorderWithinColumn(task.id, columnId, 1);
+  } else if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    moveToAdjacentColumn(task, columnId, -1);
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    moveToAdjacentColumn(task, columnId, 1);
+  }
+}
+
 const priorityClasses: Record<Priority, string> = {
   none: "bg-muted text-muted",
   low: "bg-info/10 text-info",
@@ -98,7 +153,7 @@ const priorityClasses: Record<Priority, string> = {
 
 function dueLabel(task: TaskDto): string {
   if (task.dueAt) return formatDue(task.dueAt, task.dueHasTime) ?? "";
-  return task.scheduledFor ?? "";
+  return task.scheduledFor ? formatDayKey(task.scheduledFor) : "";
 }
 </script>
 
@@ -134,63 +189,132 @@ function dueLabel(task: TaskDto): string {
       </header>
 
       <div class="flex flex-1 flex-col gap-2 p-2">
-        <button
-          v-for="task in sortedTasks(column.id)"
+        <article
+          v-for="(task, taskIndex) in sortedTasks(column.id)"
           :key="task.id"
-          type="button"
           draggable="true"
-          class="group w-full cursor-grab rounded-lg border border-default bg-default p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow active:cursor-grabbing"
+          class="group rounded-lg border border-default bg-default p-3 shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           :class="draggingId === task.id ? 'opacity-50' : ''"
           :aria-label="`Open task: ${task.title}`"
-          @click="emit('select', task)"
+          @keydown="onCardKeydown($event, task, column.id)"
           @dragstart="onDragStart($event, task.id)"
           @dragend="onDragEnd"
         >
-          <div class="flex items-start justify-between gap-2">
-            <p class="min-w-0 text-sm font-medium leading-snug text-highlighted" :class="task.completedAt && 'text-muted'">
-              {{ task.title }}
-            </p>
-            <UIcon
-              v-if="task.completedAt"
-              name="i-tabler-circle-check-filled"
-              class="size-4 shrink-0 text-success"
-              aria-hidden="true"
-            />
-          </div>
+          <button
+            type="button"
+            class="w-full cursor-pointer text-left focus-visible:outline-none"
+            :aria-label="`Open task: ${task.title}`"
+            @click="emit('select', task)"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <p class="min-w-0 text-sm font-medium leading-snug text-highlighted" :class="task.completedAt && 'text-muted'">
+                {{ task.title }}
+              </p>
+              <UIcon
+                v-if="task.completedAt"
+                name="i-tabler-circle-check-filled"
+                class="size-4 shrink-0 text-success"
+                aria-hidden="true"
+              />
+            </div>
 
-          <div v-if="task.projectKey && task.number" class="mt-1 text-[11px] font-medium text-dimmed">
-            {{ task.projectKey }}-{{ task.number }}
-          </div>
+            <div v-if="task.projectKey && task.number" class="mt-1 text-[11px] font-medium text-dimmed">
+              {{ task.projectKey }}-{{ task.number }}
+            </div>
 
-          <div v-if="task.priority !== 'none' || dueLabel(task) || task.tags.length" class="mt-3 flex flex-wrap items-center gap-1.5">
-            <UBadge
-              v-if="task.priority !== 'none'"
-              :label="task.priority"
-              :class="priorityClasses[task.priority]"
-              variant="subtle"
+            <div v-if="task.priority !== 'none' || dueLabel(task) || task.tags.length" class="mt-3 flex flex-wrap items-center gap-1.5">
+              <UBadge
+                v-if="task.priority !== 'none'"
+                :label="task.priority"
+                :class="priorityClasses[task.priority]"
+                variant="subtle"
+                size="xs"
+              />
+              <span v-if="dueLabel(task)" class="inline-flex items-center gap-1 text-[11px] text-muted">
+                <UIcon name="i-tabler-calendar" class="size-3.5" aria-hidden="true" />
+                {{ dueLabel(task) }}
+              </span>
+              <UBadge
+                v-for="tag in task.tags.slice(0, 2)"
+                :key="tag.id"
+                :label="tag.name"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              />
+              <span v-if="task.tags.length > 2" class="text-[11px] text-dimmed">+{{ task.tags.length - 2 }}</span>
+            </div>
+          </button>
+
+          <div class="mt-3 space-y-2 border-t border-default pt-2" @click.stop @keydown.stop>
+            <USelect
+              :model-value="task.statusId ?? NO_STATUS"
+              :items="statusItems"
+              value-key="value"
               size="xs"
+              class="w-full"
+              :aria-label="`Move ${task.title} to status`"
+              @update:model-value="(value) => moveToStatus(task.id, value)"
             />
-            <span v-if="dueLabel(task)" class="inline-flex items-center gap-1 text-[11px] text-muted">
-              <UIcon name="i-tabler-calendar" class="size-3.5" aria-hidden="true" />
-              {{ dueLabel(task) }}
-            </span>
-            <UBadge
-              v-for="tag in task.tags.slice(0, 2)"
-              :key="tag.id"
-              :label="tag.name"
-              color="neutral"
-              variant="subtle"
-              size="xs"
-            />
-            <span v-if="task.tags.length > 2" class="text-[11px] text-dimmed">+{{ task.tags.length - 2 }}</span>
+
+            <div class="flex items-center justify-between gap-1">
+              <UButton
+                type="button"
+                icon="i-tabler-arrow-up"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                aria-label="Move task up"
+                :title="`Move up. Card ${taskIndex + 1}; Shift+ArrowUp also works.`"
+                :disabled="!canReorder(task, column.id, -1)"
+                @click.stop="reorderWithinColumn(task.id, column.id, -1)"
+              />
+              <UButton
+                type="button"
+                icon="i-tabler-arrow-down"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                aria-label="Move task down"
+                title="Move down. Shift+ArrowDown also works."
+                :disabled="!canReorder(task, column.id, 1)"
+                @click.stop="reorderWithinColumn(task.id, column.id, 1)"
+              />
+              <UButton
+                type="button"
+                icon="i-tabler-arrow-left"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                aria-label="Move task to previous status"
+                title="Move to previous column. Shift+ArrowLeft also works."
+                :disabled="columns.findIndex((c) => c.id === column.id) === 0"
+                @click.stop="moveToAdjacentColumn(task, column.id, -1)"
+              />
+              <UButton
+                type="button"
+                icon="i-tabler-arrow-right"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                aria-label="Move task to next status"
+                title="Move to next column. Shift+ArrowRight also works."
+                :disabled="columns.findIndex((c) => c.id === column.id) === columns.length - 1"
+                @click.stop="moveToAdjacentColumn(task, column.id, 1)"
+              />
+            </div>
           </div>
-        </button>
+        </article>
 
         <div
           v-if="sortedTasks(column.id).length === 0"
           class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-default px-3 py-8 text-center text-xs text-dimmed"
         >
-          Drop tasks here
+          Drop tasks here, or move a task here with its status control.
         </div>
       </div>
     </section>

@@ -79,6 +79,14 @@ async function refresh() {
   await Promise.all([tasks.load("all", projectId.value), loadProjectStatuses()]);
 }
 
+async function reorderTask(taskId: string, statusId: string | null, index: number) {
+  try {
+    await tasks.reorder(taskId, { statusId, index });
+  } catch {
+    toast.add({ title: "Could not reorder the task.", color: "error" });
+  }
+}
+
 async function moveTask(taskId: string, statusId: string | null) {
   const task = list.value.find((item) => item.id === taskId);
   if (!task || task.statusId === statusId) return;
@@ -183,6 +191,7 @@ async function submit() {
       :loading="loading"
       @select="tasks.openDetail($event.id)"
       @move="moveTask"
+      @reorder="reorderTask"
     />
     <TaskList
       v-else

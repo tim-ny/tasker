@@ -28,7 +28,7 @@ import type { Env } from "../env";
 import { logActivity } from "../lib/activity";
 import { badRequest, notFound, RouteError } from "../lib/http";
 import { nextOccurrenceSchedule, recurrenceFromRule, recurrenceToRule } from "../lib/recurrence";
-import { rankAtEnd } from "../lib/rank";
+import { padRank, rankAtEnd } from "../lib/rank";
 import type { AuthVariables } from "../middleware/auth";
 
 /**
@@ -201,6 +201,12 @@ async function firstStatus(
   return rows[0]?.id ?? null;
 }
 
+const RECURRENCE_REQUIRES_SCHEDULE = "Recurring tasks need a scheduled day or due date.";
+
+function hasSchedule(scheduledFor: string | null, dueAt: Date | string | null): boolean {
+  return scheduledFor !== null && scheduledFor !== "" ? true : dueAt !== null;
+}
+
 /** Rejects a status that does not belong to the effective workflow. */
 async function validateStatus(
   db: Db,
@@ -278,6 +284,9 @@ async function createNextOccurrence(
   completedAt: Date,
   completionDate: string,
 ): Promise<void> {
+  // Legacy unscheduled recurring tasks can complete, but cannot spawn more.
+  if (!source.scheduledFor && !source.dueAt) return;
+
   const schedule = nextOccurrenceSchedule(
     { scheduledFor: source.scheduledFor, dueAt: source.dueAt },
     recurrence,
@@ -415,7 +424,16 @@ export const taskRoutes = new Hono<Ctx>()
       case "overdue": {
         // from = start of the client's local day: anything due before it
         if (!q.from) throw badRequest("The overdue view requires from.");
-        conds.push(isNull(tasks.completedAt), lt(tasks.dueAt, new Date(q.from)));
+        const dueBeforeStartOfDay = lt(tasks.dueAt, new Date(q.from));
+        conds.push(
+          isNull(tasks.completedAt),
+          q.date
+            ? or(
+                dueBeforeStartOfDay,
+                and(lt(tasks.scheduledFor, q.date), isNull(tasks.dueAt)),
+              )!
+            : dueBeforeStartOfDay,
+        );
         break;
       }
       case "upcoming": {
@@ -454,6 +472,10 @@ export const taskRoutes = new Hono<Ctx>()
     const parsed = taskCreateSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) throw badRequest("Invalid request body.");
     const input = parsed.data;
+
+    if (input.recurrence && !hasSchedule(input.scheduledFor ?? null, input.dueAt ?? null)) {
+      throw badRequest(RECURRENCE_REQUIRES_SCHEDULE);
+    }
 
     const dto = await withDatabase(c.env, async (db) =>
       db.transaction(async (tx) => {
@@ -514,6 +536,79 @@ export const taskRoutes = new Hono<Ctx>()
     return c.json({ task: dto });
   })
 
+  .patch("/:id/reorder", async (c) => {
+    const id = c.req.param("id");
+    if (!isUuid(id)) throw notFound("Task not found.");
+
+    const reorderSchema = z.object({
+      statusId: z.uuid().nullable(),
+      index: z.number().int().min(0).max(10_000),
+    });
+    const parsed = reorderSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) throw badRequest("Invalid reorder request.");
+
+    const dto = await withDatabase(c.env, async (db) =>
+      db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.id, id), isNull(tasks.deletedAt)))
+          .limit(1);
+        const task = rows[0];
+        if (!task) throw notFound("Task not found.");
+
+        const targetStatusId = parsed.data.statusId;
+        const project = task.projectId ? await getProject(tx, task.projectId, true) : null;
+        if (targetStatusId) await validateStatus(tx, targetStatusId, project?.workflowId ?? null);
+
+        const scopeRows = await tx
+          .select()
+          .from(tasks)
+          .where(
+            and(
+              ...scopeConds(task.projectId, targetStatusId),
+              isNull(tasks.deletedAt),
+              isNull(tasks.archivedAt),
+            ),
+          )
+          .orderBy(asc(tasks.rank), asc(tasks.createdAt));
+
+        const withoutMoved = scopeRows.filter((row) => row.id !== id);
+        const insertionIndex = Math.max(0, Math.min(parsed.data.index, withoutMoved.length));
+        const ordered = [...withoutMoved];
+        ordered.splice(insertionIndex, 0, task);
+
+        const now = new Date();
+        let newRank = task.rank;
+        for (let i = 0; i < ordered.length; i++) {
+          const item = ordered[i];
+          if (!item) continue;
+          const rank = padRank(i + 1);
+          if (item.id === id) newRank = rank;
+          const patchRank =
+            item.id === id ? { rank, updatedAt: now } : { rank };
+          if (item.rank !== rank || item.id === id) {
+            await tx.update(tasks).set(patchRank).where(eq(tasks.id, item.id));
+          }
+        }
+
+        await logActivity(tx, {
+          entityType: "task",
+          entityId: id,
+          action: "moved",
+          field: "rank",
+          oldValue: task.rank,
+          newValue: newRank,
+        });
+
+        return loadTask(tx, id);
+      }),
+    );
+
+    if (!dto) throw notFound("Task not found.");
+    return c.json({ task: dto });
+  })
+
   .patch("/:id", async (c) => {
     const id = c.req.param("id");
     if (!isUuid(id)) throw notFound("Task not found.");
@@ -530,6 +625,18 @@ export const taskRoutes = new Hono<Ctx>()
           .limit(1);
         const task = rows[0];
         if (!task) throw notFound("Task not found.");
+
+        const recurrenceRemains =
+          patch.recurrence === null ? false : patch.recurrence !== undefined ? true : task.recurrenceId !== null;
+        if (recurrenceRemains) {
+          const scheduledFor = patch.scheduledFor !== undefined ? patch.scheduledFor : task.scheduledFor;
+          const dueAt = patch.dueAt !== undefined ? patch.dueAt : task.dueAt;
+          const scheduleCleared = patch.scheduledFor === null || patch.dueAt === null;
+          const recurrenceSet = patch.recurrence != null;
+          if (!hasSchedule(scheduledFor, dueAt) && (recurrenceSet || scheduleCleared)) {
+            throw badRequest(RECURRENCE_REQUIRES_SCHEDULE);
+          }
+        }
 
         const now = new Date();
         const set: Partial<typeof tasks.$inferInsert> = {};
@@ -683,7 +790,7 @@ export const taskRoutes = new Hono<Ctx>()
           set.rank = await endRank(tx, nextProjectId, nextStatusId);
         }
 
-        if (Object.keys(set).length > 0) {
+        if (Object.keys(set).length > 0 || patch.tags !== undefined) {
           await tx.update(tasks).set({ ...set, updatedAt: now }).where(eq(tasks.id, id));
         }
 
