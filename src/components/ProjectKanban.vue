@@ -158,7 +158,7 @@ function dueLabel(task: TaskDto): string {
     <section
       v-for="column in columns"
       :key="column.id"
-      class="flex h-[70dvh] min-h-72 max-h-[calc(100dvh-12rem)] w-72 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-default bg-muted/35 transition-colors sm:w-80"
+      class="flex h-[70dvh] min-h-96 max-h-[calc(100dvh-12rem)] w-72 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-default bg-muted/35 transition-colors sm:w-80"
       :class="dropTargetId === column.id ? 'border-primary bg-primary/5' : ''"
       :aria-label="`${column.name} tasks`"
       @dragenter.prevent="dropTargetId = column.id"
