@@ -1,25 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <defs>
-    <linearGradient id="tasker-bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4F46E5" />
-      <stop offset="1" stop-color="#0EA5E9" />
-    </linearGradient>
-    <filter id="tasker-shadow" x="-15%" y="-15%" width="130%" height="140%">
-      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0F172A" flood-opacity=".18" />
-    </filter>
-  </defs>
-
-  <rect width="512" height="512" rx="112" fill="url(#tasker-bg)" />
-  <rect x="72" y="72" width="368" height="368" rx="52" fill="#FFFFFF" filter="url(#tasker-shadow)" />
-
-  <rect x="104" y="112" width="48" height="48" rx="14" fill="#4F46E5" />
-  <path d="M116 136L124 144L143 123" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="176" y="128" width="176" height="16" rx="8" fill="#475569" />
-
-  <rect x="104" y="192" width="48" height="48" rx="14" fill="#4F46E5" />
-  <path d="M116 216L124 224L143 203" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="176" y="208" width="176" height="16" rx="8" fill="#475569" />
-
-  <rect x="105" y="273" width="46" height="46" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="4" />
-  <rect x="176" y="288" width="112" height="16" rx="8" fill="#CBD5E1" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+  <rect x="72" y="72" width="368" height="368" rx="72" fill="#1e293b"/>
+  <circle cx="142" cy="164" r="20" fill="#38bdf8"/>
+  <circle cx="142" cy="256" r="20" fill="#34d399"/>
+  <circle cx="142" cy="348" r="20" fill="#a78bfa"/>
+  <path d="M196 164h146M196 256h146M196 348h92" fill="none" stroke="#e2e8f0" stroke-width="28" stroke-linecap="round"/>
+  <path d="m304 300 32 32 56-76" fill="none" stroke="#34d399" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

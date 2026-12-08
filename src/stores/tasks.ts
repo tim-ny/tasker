@@ -12,7 +12,7 @@ import type { TaskCreateInput, TaskDto, TaskUpdateInput } from "../../shared/sch
  * first, the API confirms after, and a failure rolls back by refetching.
  */
 
-export type TaskView = "today" | "upcoming" | "overdue" | "inbox" | "all";
+export type TaskView = "today" | "upcoming" | "overdue" | "inbox" | "all" | "completed";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 

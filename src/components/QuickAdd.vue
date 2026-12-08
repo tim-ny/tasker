@@ -41,7 +41,7 @@ async function submit() {
 </script>
 
 <template>
-  <UModal
+  <ResponsiveModal
     v-model:open="open"
     title="Quick capture"
     description="Tasks without a project land in your Inbox."
@@ -64,5 +64,5 @@ async function submit() {
         </div>
       </UForm>
     </template>
-  </UModal>
+  </ResponsiveModal>
 </template>

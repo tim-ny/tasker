@@ -47,6 +47,12 @@ const router = createRouter({
           meta: { title: "Overdue" },
         },
         {
+          path: "recently-completed",
+          name: "recently-completed",
+          component: () => import("@/views/RecentlyCompletedView.vue"),
+          meta: { title: "Recently completed" },
+        },
+        {
           path: "projects",
           name: "projects",
           component: () => import("@/views/ProjectsView.vue"),

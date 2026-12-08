@@ -154,11 +154,11 @@ function dueLabel(task: TaskDto): string {
     <USkeleton v-for="i in 3" :key="i" class="h-72 w-72 shrink-0 rounded-xl" />
   </div>
 
-  <div v-else class="flex snap-x gap-4 overflow-x-auto pb-4">
+  <div v-else class="flex w-full snap-x gap-4 overflow-x-auto pb-4">
     <section
       v-for="column in columns"
       :key="column.id"
-      class="flex h-[70dvh] min-h-96 max-h-[calc(100dvh-12rem)] w-72 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-default bg-muted/35 transition-colors sm:w-80"
+      class="flex h-[70dvh] min-h-96 max-h-[calc(100dvh-12rem)] min-w-72 flex-1 basis-0 snap-start flex-col overflow-hidden rounded-xl border border-default bg-muted/35 transition-colors sm:min-w-80"
       :class="dropTargetId === column.id ? 'border-primary bg-primary/5' : ''"
       :aria-label="`${column.name} tasks`"
       @dragenter.prevent="dropTargetId = column.id"

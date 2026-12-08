@@ -14,6 +14,7 @@ import { useTasksStore } from "@/stores/tasks";
 const route = useRoute();
 const router = useRouter();
 const tasks = useTasksStore();
+const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
 
 const pageTitle = computed(() => String(route.meta.title ?? "tasker"));
 const searchBox = ref("");
@@ -23,6 +24,7 @@ const primaryNav = [
   { to: "/inbox", label: "Inbox", icon: "i-tabler-inbox" },
   { to: "/upcoming", label: "Upcoming", icon: "i-tabler-calendar-month" },
   { to: "/overdue", label: "Overdue", icon: "i-tabler-alert-circle" },
+  { to: "/recently-completed", label: "Recently completed", icon: "i-tabler-check" },
   { to: "/projects", label: "Projects", icon: "i-tabler-folder" },
   { to: "/notes", label: "Notes", icon: "i-tabler-note" },
 ];
@@ -38,6 +40,15 @@ const mobileNav = [
 function submitSearch() {
   const q = searchBox.value.trim();
   router.push({ name: "search", query: q ? { q } : {} });
+}
+
+function onOffline(): void {
+  online.value = false;
+}
+
+function onOnline(): void {
+  online.value = true;
+  void tasks.refreshAll();
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -60,8 +71,16 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onKeydown));
-onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  window.addEventListener("offline", onOffline);
+  window.addEventListener("online", onOnline);
+});
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("offline", onOffline);
+  window.removeEventListener("online", onOnline);
+});
 </script>
 
 <template>
@@ -160,21 +179,28 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         </div>
       </header>
 
+      <div
+        v-if="!online"
+        role="status"
+        class="mx-4 mt-3 rounded-lg border border-warning bg-warning/10 px-4 py-2 text-sm text-warning lg:mx-6"
+      >
+        <strong>Offline.</strong> Cached content may be shown; changes need a connection.
+      </div>
+
       <main class="min-w-0 flex-1 pb-24 lg:pb-8">
         <RouterView />
       </main>
     </div>
 
     <!-- Mobile quick-capture FAB (above the bottom nav) -->
-    <UButton
-      class="fixed bottom-20 right-4 z-30 size-14 rounded-full shadow-lg transition-transform active:scale-95 lg:hidden"
-      color="primary"
-      variant="solid"
-      icon="i-tabler-plus"
-      square
+    <button
+      type="button"
+      class="fixed bottom-20 right-4 z-30 flex size-14 items-center justify-center rounded-full bg-primary p-0 text-inverted shadow-lg transition-transform active:scale-95 lg:hidden"
       aria-label="Quick capture"
       @click="tasks.quickAddOpen = true"
-    />
+    >
+      <UIcon name="i-tabler-plus" class="size-6 shrink-0" aria-hidden="true" />
+    </button>
 
     <!-- Mobile bottom navigation -->
     <nav

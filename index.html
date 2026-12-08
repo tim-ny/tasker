@@ -3,14 +3,57 @@
   <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="tasker">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
     <title>tasker</title>
     <!-- Applies the stored theme before first paint (no light flash).
          Separate file because the CSP only allows scripts from 'self'. -->
     <script src="/theme-init.js"></script>
+    <style>
+      html { background: #f8fafc; }
+      html.dark { background: #0f172a; }
+      #app-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        background: #f8fafc;
+        color: #0f172a;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      html.dark #app-loading { background: #0f172a; color: #e2e8f0; }
+      #app-loading img { width: 5rem; height: 5rem; border-radius: 1.25rem; }
+      #app-loading p { margin: 0; font-size: .95rem; letter-spacing: -.01em; }
+      #app-loading .launch-spinner {
+        width: 1.5rem; height: 1.5rem;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        opacity: .55;
+        animation: launch-spin .8s linear infinite;
+      }
+      @keyframes launch-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #app-loading .launch-spinner { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="app" class="isolate"></div>
+    <div id="app" class="isolate">
+      <div id="app-loading" role="status" aria-live="polite" aria-label="Loading tasker">
+        <img src="/icons/icon-192.png" alt="">
+        <p><strong>tasker</strong></p>
+        <div class="launch-spinner" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import {
   searchQuerySchema,
   taskCreateSchema,
@@ -450,12 +450,19 @@ export const taskRoutes = new Hono<Ctx>()
       }
       case "all":
         break;
+      case "completed":
+        // Recently completed across Inbox + projects; completed_at ordering below.
+        conds.push(isNotNull(tasks.completedAt));
+        break;
     }
 
     const dateView = DATE_VIEWS.has(q.view);
-    const order: SQL[] = dateView
-      ? [desc(tasks.isPinned), asc(tasks.dueAt), asc(tasks.scheduledFor), asc(tasks.rank)]
-      : [desc(tasks.isPinned), asc(tasks.rank), desc(tasks.createdAt)];
+    const order: SQL[] =
+      q.view === "completed"
+        ? [desc(tasks.completedAt), desc(tasks.updatedAt)]
+        : dateView
+          ? [desc(tasks.isPinned), asc(tasks.dueAt), asc(tasks.scheduledFor), asc(tasks.rank)]
+          : [desc(tasks.isPinned), asc(tasks.rank), desc(tasks.createdAt)];
 
     const results = await withDatabase(c.env, async (db) => {
       const rows = await db
