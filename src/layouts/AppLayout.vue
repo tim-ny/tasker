@@ -3,9 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import QuickAdd from "@/components/QuickAdd.vue";
 import TaskDetail from "@/components/TaskDetail.vue";
-import { useAuthStore } from "@/stores/auth";
 import { useTasksStore } from "@/stores/tasks";
-import { cycleTheme, themeMode } from "@/lib/theme";
 
 /**
  * App shell: sidebar on desktop, header + bottom navigation on phones
@@ -14,7 +12,6 @@ import { cycleTheme, themeMode } from "@/lib/theme";
  */
 const route = useRoute();
 const router = useRouter();
-const auth = useAuthStore();
 const tasks = useTasksStore();
 
 const pageTitle = computed(() => String(route.meta.title ?? "tasker"));
@@ -36,21 +33,6 @@ const mobileNav = [
   { to: "/upcoming", label: "Upcoming", icon: "i-tabler-calendar-month" },
   { to: "/settings", label: "Settings", icon: "i-tabler-settings" },
 ];
-
-const themeIcon = computed(() =>
-  themeMode.value === "system"
-    ? "i-tabler-device-desktop"
-    : themeMode.value === "dark"
-      ? "i-tabler-moon"
-      : "i-tabler-sun",
-);
-const themeLabel = computed(() =>
-  themeMode.value === "system"
-    ? "Theme: system"
-    : themeMode.value === "dark"
-      ? "Theme: dark — click for light"
-      : "Theme: light — click for dark",
-);
 
 function submitSearch() {
   const q = searchBox.value.trim();
@@ -79,28 +61,25 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onUnmounted(() => window.removeEventListener("keydown", onKeydown));
-
-async function logout() {
-  await auth.logout();
-  router.push({ name: "login" });
-}
 </script>
 
 <template>
   <div class="flex min-h-dvh bg-default text-default">
     <!-- Desktop sidebar -->
     <aside class="hidden w-60 shrink-0 flex-col border-r border-default bg-muted/60 lg:flex">
-      <div class="flex h-14 items-center border-b border-default px-4">
-        <span class="text-sm font-semibold tracking-tight">tasker</span>
+      <div class="flex h-14 items-center gap-3 border-b border-default px-4">
+        <img src="/favicon.svg" alt="" class="size-8 shrink-0 rounded-md" />
+        <span class="text-base font-bold tracking-tight">Tasker</span>
       </div>
 
       <div class="p-2">
         <UButton
           block
-          color="neutral"
-          variant="soft"
+          color="primary"
+          variant="solid"
           icon="i-tabler-plus"
           label="Quick capture"
+          class="justify-start shadow-sm"
           @click="tasks.quickAddOpen = true"
         />
         <UInput
@@ -155,25 +134,6 @@ async function logout() {
             Settings
           </ULink>
         </RouterLink>
-        <UButton
-          block
-          color="neutral"
-          variant="ghost"
-          :icon="themeIcon"
-          label="Appearance"
-          :title="themeLabel"
-          class="justify-start"
-          @click="cycleTheme()"
-        />
-        <UButton
-          block
-          color="neutral"
-          variant="ghost"
-          icon="i-tabler-logout"
-          label="Log out"
-          class="justify-start"
-          @click="logout()"
-        />
       </div>
     </aside>
 
@@ -194,16 +154,6 @@ async function logout() {
           >
             <UIcon name="i-tabler-search" class="size-5" />
           </UButton>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            square
-            :aria-label="themeLabel"
-            :title="themeLabel"
-            @click="cycleTheme()"
-          >
-            <UIcon :name="themeIcon" class="size-5" />
-          </UButton>
         </div>
       </header>
 
@@ -215,6 +165,8 @@ async function logout() {
     <!-- Mobile quick-capture FAB (above the bottom nav) -->
     <UButton
       class="fixed bottom-20 right-4 z-30 size-14 rounded-full shadow-lg transition-transform active:scale-95 lg:hidden"
+      color="primary"
+      variant="solid"
       icon="i-tabler-plus"
       square
       aria-label="Quick capture"

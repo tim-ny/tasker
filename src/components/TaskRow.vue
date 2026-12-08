@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useTasksStore } from "@/stores/tasks";
-import { formatDue, isDueOn, isOverdue } from "@/lib/date";
+import { formatDue, isDueOn, isOverdue, localDateKey } from "@/lib/date";
 import type { TaskDto, Priority } from "../../shared/schemas/tasks";
 
 /**
@@ -32,8 +32,12 @@ const visibleTags = computed(() => props.task.tags.slice(0, 3));
 const tagOverflow = computed(() => props.task.tags.length - visibleTags.value.length);
 
 async function toggle() {
+  const markingComplete = !done.value;
   try {
-    await tasks.patch(props.task.id, { completed: !done.value });
+    await tasks.patch(props.task.id, {
+      completed: markingComplete,
+      ...(markingComplete ? { completionDate: localDateKey(new Date()) } : {}),
+    });
   } catch {
     toast.add({ title: "Could not update the task.", color: "error" });
   }

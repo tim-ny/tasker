@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { useRouter } from "vue-router";
 import PasskeyManager from "@/components/PasskeyManager.vue";
 import { useAuthStore } from "@/stores/auth";
@@ -6,6 +7,8 @@ import { setTheme, themeMode } from "@/lib/theme";
 
 const router = useRouter();
 const auth = useAuthStore();
+const showLogoutConfirm = ref(false);
+const loggingOut = ref(false);
 
 const modes = [
   { id: "system", label: "System", icon: "i-tabler-device-desktop" },
@@ -14,8 +17,15 @@ const modes = [
 ] as const;
 
 async function logout() {
-  await auth.logout();
-  router.push({ name: "login" });
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  try {
+    await auth.logout();
+    showLogoutConfirm.value = false;
+    await router.push({ name: "login" });
+  } finally {
+    loggingOut.value = false;
+  }
 }
 </script>
 
@@ -51,12 +61,38 @@ async function logout() {
       </div>
       <UButton
         label="Log out"
-        color="neutral"
-        variant="soft"
+        color="error"
+        variant="solid"
         icon="i-tabler-logout"
-        :loading="auth.busy"
-        @click="logout()"
+        @click="showLogoutConfirm = true"
       />
     </section>
+
+    <UModal
+      v-model:open="showLogoutConfirm"
+      title="Log out?"
+      description="Are you sure you want to log out? You’ll need to sign in again."
+      :dismissible="false"
+    >
+      <template #body>
+        <div class="flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            :disabled="loggingOut"
+            @click="showLogoutConfirm = false"
+          />
+          <UButton
+            color="error"
+            variant="solid"
+            icon="i-tabler-logout"
+            label="Log out"
+            :loading="loggingOut"
+            @click="logout()"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

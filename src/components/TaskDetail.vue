@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { CalendarDate, Time, parseDate } from "@internationalized/date";
 import type { DateValue } from "reka-ui";
 import { useProjectsStore } from "@/stores/projects";
 import { useTasksStore } from "@/stores/tasks";
 import { localDateKey } from "@/lib/date";
-import type { Priority, TaskDto } from "../../shared/schemas/tasks";
+import type { Priority, Recurrence, TaskDto, TaskUpdateInput } from "../../shared/schemas/tasks";
 
 /**
- * Task editor (spec §4): title, markdown description, status, priority, due
- * date/time, scheduled day, tags, project and completion. Every save is a
- * PATCH of just the changed field; failures toast and keep the local value
- * so the edit can be retried.
+ * Task editor: local changes are committed explicitly with Update. Nothing
+ * autosaves; failures leave local values intact so the update can be retried.
  */
 const tasks = useTasksStore();
 const org = useProjectsStore();
@@ -24,13 +22,14 @@ const task = computed(() => tasks.detailTask);
 /**
  * Sentinel for "no value" selects. reka-ui rejects `value=""` on
  * `<SelectItem>`, so `""` can't mark an explicit item; a non-empty sentinel
- * stands in and maps back to `null` on save. Same shape as Nuxt UI's own
+ * stands in and maps back to `null`. Same shape as Nuxt UI's own
  * `nullableValue` but self-contained.
  */
 const NONE = "__none__";
+const RECURRENCE_REQUIRES_SCHEDULE = "Recurring tasks need a scheduled day or due date.";
 
-// Local mirrors — synced from the server copy whenever it changes (each
-// save resolves with the authoritative task, so the fields re-settle).
+type RepeatMode = "none" | Recurrence["frequency"];
+
 const title = ref("");
 const description = ref("");
 const statusId = ref(NONE); // NONE = the "No status" item
@@ -39,11 +38,18 @@ const priority = ref<Priority>("none");
 // deep `ref` would strip their private members (nuxt/ui#5965)
 const dueDate = shallowRef<DateValue | undefined>(undefined);   // CalendarDate picker value
 const dueTime = shallowRef<Time | undefined>(undefined);         // Time picker value (optional)
+const renderedDue = shallowRef<{ dueAt: string | null; dueHasTime: boolean }>({ dueAt: null, dueHasTime: false });
+const originalSnapshot = shallowRef("");
+let lastSyncedId: string | null = null;
 const scheduledFor = shallowRef<CalendarDate | undefined>(undefined); // "do date" picker value
 const tagsModel = shallowRef<string[]>([]);
 const projectId = ref(NONE); // NONE = the "Inbox" item
+const repeat = ref<RepeatMode>("none");
+const repeatDays = ref(1);
+const hasSchedule = computed(() => Boolean(scheduledFor.value || dueDate.value));
 const completed = ref(false);
 const saving = ref(false);
+const showDeleteConfirm = ref(false);
 
 function syncFromTask(t: TaskDto | null) {
   if (!t) return;
@@ -62,14 +68,50 @@ function syncFromTask(t: TaskDto | null) {
   scheduledFor.value = t.scheduledFor ? parseDate(t.scheduledFor) : undefined;
   tagsModel.value = t.tags.map((tag) => tag.path);
   projectId.value = t.projectId ?? NONE; // NONE = the "Inbox" item
+  repeat.value = t.recurrence?.frequency ?? "none";
+  repeatDays.value = t.recurrence?.frequency === "after_completion" ? t.recurrence.days : 1;
   completed.value = t.completedAt !== null;
+  renderedDue.value = currentDue();
+  originalSnapshot.value = draftSnapshot();
 }
 
-watch(() => tasks.detailTask, syncFromTask, { immediate: true });
+function draftSnapshot(): string {
+  return JSON.stringify({
+    title: title.value,
+    description: description.value,
+    statusId: statusId.value,
+    priority: priority.value,
+    due: currentDue(),
+    scheduledFor: scheduledFor.value ? scheduledFor.value.toString() : null,
+    tags: currentTags(),
+    projectId: projectId.value,
+    repeat: repeat.value,
+    repeatDays: repeatDays.value,
+    completed: completed.value,
+  });
+}
+
+function hasUnsavedChanges(): boolean {
+  return originalSnapshot.value !== "" && draftSnapshot() !== originalSnapshot.value;
+}
+
+function onDetailTaskChange(t: TaskDto | null): void {
+  if (!t) return;
+  const idChanged = lastSyncedId !== t.id;
+  if (!idChanged && hasUnsavedChanges()) return; // don't clobber a draft
+  syncFromTask(t);
+  lastSyncedId = t.id;
+}
+
+watch(() => tasks.detailTask, onDetailTaskChange, { immediate: true });
 
 // Statuses/projects are needed by the selects; load once per session
 watch(open, (isOpen) => {
   if (isOpen) void org.load();
+  else {
+    showDeleteConfirm.value = false;
+    lastSyncedId = null;
+  }
 });
 
 const statusItems = computed(() => [
@@ -85,17 +127,147 @@ const priorityItems = [
   { value: "urgent", label: "Urgent" },
 ];
 
+const repeatItems = [
+  { value: "none", label: "Does not repeat" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "after_completion", label: "N days after completion" },
+];
+
 const projectItems = computed(() => [
   { value: NONE, label: "Inbox" },
   ...org.projects.map((p) => ({ value: p.id, label: `${p.key} · ${p.name}` })),
 ]);
 
-async function save(patch: Parameters<typeof tasks.patch>[1]) {
-  if (!task.value || saving.value) return;
+function currentRecurrence(): Recurrence | null {
+  if (repeat.value === "none") return null;
+  if (repeat.value === "after_completion") {
+    return {
+      frequency: "after_completion",
+      days: Math.max(1, Math.min(3650, Math.trunc(repeatDays.value || 1))),
+    };
+  }
+  return { frequency: repeat.value };
+}
+
+function currentDue(): { dueAt: string | null; dueHasTime: boolean } {
+  const picked = dueDate.value;
+  if (!picked) return { dueAt: null, dueHasTime: false };
+
+  // CalendarDate + Time are LOCAL calendar fields; build a local JS Date
+  // (same rule as before: date-only due dates are local midnight, spec §5)
+  let due = new Date(picked.year, picked.month - 1, picked.day);
+  let hasTime = false;
+  if (dueTime.value) {
+    due = new Date(picked.year, picked.month - 1, picked.day, dueTime.value.hour, dueTime.value.minute);
+    hasTime = true;
+  }
+  return { dueAt: due.toISOString(), dueHasTime: hasTime };
+}
+
+function setRepeatDays(value: number | null) {
+  repeatDays.value = Math.max(1, Math.min(3650, Math.trunc(value || 1)));
+}
+
+function currentTags(): string[] {
+  return [...new Set(tagsModel.value.map((tag) => tag.trim()).filter(Boolean))];
+}
+
+async function updateTask() {
+  const original = task.value;
+  if (!original || saving.value) return;
+
+  // `tasks.patch` rolls back its optimistic copy on failure. Keep the user's
+  // in-progress draft separate so a failed Update doesn't discard their edits.
+  const draft = {
+    title: title.value,
+    description: description.value,
+    statusId: statusId.value,
+    priority: priority.value,
+    dueDate: dueDate.value,
+    dueTime: dueTime.value,
+    renderedDue: { ...renderedDue.value },
+    scheduledFor: scheduledFor.value,
+    tagsModel: [...tagsModel.value],
+    projectId: projectId.value,
+    repeat: repeat.value,
+    repeatDays: repeatDays.value,
+    completed: completed.value,
+  };
+
+  const patch: TaskUpdateInput = {};
+  const nextTitle = title.value.trim();
+  if (!nextTitle) {
+    title.value = original.title;
+    toast.add({ title: "Task title can't be empty.", color: "error" });
+    return;
+  }
+  if (nextTitle !== original.title) patch.title = nextTitle;
+
+  const nextDescription = description.value.trim();
+  if (nextDescription !== (original.contentMd ?? "").trim()) patch.contentMd = nextDescription || null;
+  if (priority.value !== original.priority) patch.priority = priority.value;
+
+  const nextStatusId = statusId.value === NONE ? null : statusId.value;
+  if (nextStatusId !== original.statusId) patch.statusId = nextStatusId;
+
+  const nextDue = currentDue();
+  if (nextDue.dueAt !== renderedDue.value.dueAt || nextDue.dueHasTime !== renderedDue.value.dueHasTime) {
+    patch.dueAt = nextDue.dueAt;
+    patch.dueHasTime = nextDue.dueHasTime;
+  }
+
+  const nextScheduledFor = scheduledFor.value ? scheduledFor.value.toString() : null;
+  if (nextScheduledFor !== original.scheduledFor) patch.scheduledFor = nextScheduledFor;
+
+  const nextRecurrence = currentRecurrence();
+  if (nextRecurrence && !nextScheduledFor && !nextDue.dueAt) {
+    toast.add({ title: RECURRENCE_REQUIRES_SCHEDULE, color: "error" });
+    return;
+  }
+  if (JSON.stringify(nextRecurrence) !== JSON.stringify(original.recurrence)) patch.recurrence = nextRecurrence;
+
+  const nextProjectId = projectId.value === NONE ? null : projectId.value;
+  if (nextProjectId !== original.projectId) patch.projectId = nextProjectId;
+
+  const originalTags = original.tags.map((tag) => tag.path);
+  const nextTags = currentTags();
+  if (nextTags.length !== originalTags.length || !nextTags.every((tag, i) => tag === originalTags[i])) patch.tags = nextTags;
+
+  const originallyCompleted = original.completedAt !== null;
+  if (completed.value !== originallyCompleted) patch.completed = completed.value;
+  if (Object.keys(patch).length === 0) {
+    open.value = false;
+    toast.add({ title: "No changes to update.", color: "neutral" });
+    return;
+  }
+
+  const targetStatusDone =
+    nextStatusId !== null && org.statuses.find((status) => status.id === nextStatusId)?.category === "done";
+  const willComplete =
+    patch.completed === true || (patch.completed === undefined && patch.statusId != null && targetStatusDone);
+  if (!originallyCompleted && willComplete) patch.completionDate = localDateKey(new Date());
+
   saving.value = true;
   try {
-    await tasks.patch(task.value.id, patch);
+    await tasks.patch(original.id, patch);
+    open.value = false;
+    toast.add({ title: "Task updated.", color: "success" });
   } catch (e) {
+    title.value = draft.title;
+    description.value = draft.description;
+    statusId.value = draft.statusId;
+    priority.value = draft.priority;
+    dueDate.value = draft.dueDate;
+    dueTime.value = draft.dueTime;
+    renderedDue.value = draft.renderedDue;
+    scheduledFor.value = draft.scheduledFor;
+    tagsModel.value = draft.tagsModel;
+    projectId.value = draft.projectId;
+    repeat.value = draft.repeat;
+    repeatDays.value = draft.repeatDays;
+    completed.value = draft.completed;
     toast.add({
       title: e instanceof Error ? e.message : "Could not save the change.",
       color: "error",
@@ -105,127 +277,39 @@ async function save(patch: Parameters<typeof tasks.patch>[1]) {
   }
 }
 
-function saveTitle() {
-  const value = title.value.trim();
-  if (!task.value || !value || value === task.value.title) {
-    syncFromTask(task.value); // reset a blanked field
-    return;
-  }
-  void save({ title: value });
-}
-
-function saveDescription() {
-  if (!task.value) return;
-  const value = description.value.trim();
-  const current = task.value.contentMd ?? "";
-  if (value === current) return;
-  void save({ contentMd: value || null });
-}
-
-function saveDue() {
-  if (!task.value) return;
-  const picked = dueDate.value;
-  if (!picked) {
-    void save({ dueAt: null, dueHasTime: false });
-    return;
-  }
-  // CalendarDate + Time are LOCAL calendar fields; build a local JS Date
-  // (same rule as before: date-only due dates are local midnight, spec §5)
-  let due: Date = new Date(picked.year, picked.month - 1, picked.day);
-  let hasTime = false;
-  if (dueTime.value) {
-    due = new Date(picked.year, picked.month - 1, picked.day, dueTime.value.hour, dueTime.value.minute);
-    hasTime = true;
-  }
-  const iso = due.toISOString();
-  if (iso === task.value.dueAt && hasTime === task.value.dueHasTime) return;
-  void save({ dueAt: iso, dueHasTime: hasTime });
-}
-
-function saveScheduled() {
-  if (!task.value) return;
-  const next = scheduledFor.value ? scheduledFor.value.toString() : null; // CalendarDate -> yyyy-mm-dd
-  if (next === task.value.scheduledFor) return;
-  void save({ scheduledFor: next });
-}
-
-function saveTags(payload?: string[]) {
-  if (!task.value) return;
-  const next = [
-    ...new Set((payload ?? tagsModel.value).map((tag) => tag.trim()).filter(Boolean)),
-  ];
-  const current = task.value.tags.map((tag) => tag.path);
-  if (next.length === current.length && next.every((tag, i) => tag === current[i])) return;
-  void save({ tags: next });
-}
-
-function saveProject() {
-  // nextTick: the select's v-model may land after this handler
-  void nextTick(() => {
-    if (!task.value) return;
-    const next = projectId.value === NONE ? null : projectId.value;
-    if (next === task.value.projectId) return;
-    void save({ projectId: next });
-  });
-}
-
-function saveStatus() {
-  void nextTick(() => {
-    if (!task.value) return;
-    const next = statusId.value === NONE ? null : statusId.value;
-    if (next === task.value.statusId) return;
-    void save({ statusId: next });
-  });
-}
-
-function savePriority() {
-  void nextTick(() => {
-    if (!task.value) return;
-    if (priority.value === task.value.priority) return;
-    void save({ priority: priority.value });
-  });
-}
-
-async function toggleCompleted() {
-  if (!task.value) return;
-  try {
-    await tasks.patch(task.value.id, { completed: !completed.value });
-  } catch {
-    completed.value = task.value.completedAt !== null; // revert the switch
-    toast.add({ title: "Could not update the task.", color: "error" });
-  }
-}
-
 async function removeTask() {
-  if (!task.value) return;
+  if (!task.value || saving.value) return;
+  saving.value = true;
   try {
     await tasks.remove(task.value.id);
+    showDeleteConfirm.value = false;
     open.value = false;
+    toast.add({ title: "Task deleted.", color: "success" });
   } catch {
     toast.add({ title: "Could not delete the task.", color: "error" });
+  } finally {
+    saving.value = false;
   }
 }
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Task" :ui="{ content: 'sm:max-w-lg' }">
+  <UModal v-model:open="open" title="Task" :dismissible="false" :ui="{ content: 'sm:max-w-lg' }">
     <template #body>
       <div v-if="task" class="space-y-5">
         <!-- Title + completion -->
-        <div class="flex items-start gap-3">
+        <div class="flex items-center gap-3">
           <UCheckbox
             :model-value="completed"
             aria-label="Completed"
-            class="mt-1"
-            @update:model-value="toggleCompleted"
+            class="shrink-0"
+            @update:model-value="(value) => (completed = value === true)"
           />
           <UInput
             v-model="title"
             class="flex-1"
             size="lg"
             placeholder="Task title"
-            @blur="saveTitle"
-            @keydown.enter.prevent="saveTitle"
           />
         </div>
 
@@ -236,7 +320,6 @@ async function removeTask() {
             class="w-full"
             :rows="4"
             placeholder="Markdown notes…"
-            @blur="saveDescription"
           />
         </UFormField>
 
@@ -248,7 +331,6 @@ async function removeTask() {
               class="w-full"
               :items="statusItems"
               value-key="value"
-              @update:model-value="saveStatus"
             />
           </UFormField>
           <UFormField label="Priority">
@@ -257,21 +339,44 @@ async function removeTask() {
               class="w-full"
               :items="priorityItems"
               value-key="value"
-              @update:model-value="savePriority"
             />
           </UFormField>
         </div>
 
         <!-- Dates -->
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <UFormField label="Due date">
-            <UInputDate v-model="dueDate" :range="false" class="w-full" @update:model-value="saveDue" />
+            <UInputDate v-model="dueDate" :range="false" class="w-full" />
           </UFormField>
           <UFormField label="Time (optional)">
-            <UInputTime v-model="dueTime" :range="false" class="w-full" @update:model-value="saveDue" />
+            <UInputTime v-model="dueTime" :range="false" class="w-full" />
           </UFormField>
+        </div>
+
+        <!-- Scheduling + recurrence -->
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <UFormField label="Scheduled for">
-            <UInputDate v-model="scheduledFor" :range="false" class="w-full" @update:model-value="saveScheduled" />
+            <UInputDate v-model="scheduledFor" :range="false" class="w-full" />
+          </UFormField>
+          <UFormField label="Repeat">
+            <USelect
+              v-model="repeat"
+              class="w-full"
+              :items="repeatItems"
+              value-key="value"
+              :disabled="!hasSchedule"
+            />
+          </UFormField>
+        </div>
+        <div v-if="repeat === 'after_completion'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField label="Days after completion">
+            <UInputNumber
+              :model-value="repeatDays"
+              class="w-full"
+              :min="1"
+              :max="3650"
+              @update:model-value="setRepeatDays"
+            />
           </UFormField>
         </div>
 
@@ -283,7 +388,6 @@ async function removeTask() {
               class="w-full"
               :items="projectItems"
               value-key="value"
-              @update:model-value="saveProject"
             />
           </UFormField>
           <UFormField label="Tags" hint="Enter or comma to add">
@@ -293,30 +397,70 @@ async function removeTask() {
               placeholder="errands, home"
               delimiter=","
               add-on-paste
-              @update:model-value="saveTags"
             />
           </UFormField>
         </div>
 
         <!-- Footer -->
-        <div class="flex items-center justify-between border-t border-default pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-default pt-4">
           <span class="text-xs text-dimmed">
             {{ task.projectKey && task.number ? `${task.projectKey}-${task.number}` : "Inbox" }}
-            · saved automatically
           </span>
-          <UButton
-            color="error"
-            variant="soft"
-            icon="i-tabler-trash"
-            label="Delete"
-            @click="removeTask"
-          />
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              type="button"
+              color="error"
+              variant="soft"
+              icon="i-tabler-trash"
+              label="Delete"
+              :disabled="saving"
+              @click="showDeleteConfirm = true"
+            />
+            <UButton
+              type="button"
+              color="primary"
+              variant="solid"
+              icon="i-tabler-check"
+              label="Update"
+              :loading="saving"
+              @click="updateTask"
+            />
+          </div>
         </div>
       </div>
       <div v-else class="space-y-3" aria-busy="true">
         <USkeleton class="h-8 w-2/3" />
         <USkeleton class="h-24" />
         <USkeleton class="h-8" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal
+    v-model:open="showDeleteConfirm"
+    title="Delete task?"
+    description="Are you sure you want to delete this task?"
+    :dismissible="false"
+  >
+    <template #body>
+      <div class="flex justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          label="Cancel"
+          :disabled="saving"
+          @click="showDeleteConfirm = false"
+        />
+        <UButton
+          type="button"
+          color="error"
+          variant="solid"
+          icon="i-tabler-trash"
+          label="Delete"
+          :loading="saving"
+          @click="removeTask"
+        />
       </div>
     </template>
   </UModal>

@@ -30,6 +30,7 @@ async function submit() {
   try {
     await tasks.create({ title: value });
     title.value = "";
+    toast.add({ title: "Task added.", color: "success" });
   } catch (e) {
     localError.value = e instanceof Error ? e.message : "Could not reach the server.";
     toast.add({ title: localError.value, color: "error" });
@@ -40,7 +41,12 @@ async function submit() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Quick capture" description="Tasks without a project land in your Inbox.">
+  <UModal
+    v-model:open="open"
+    title="Quick capture"
+    description="Tasks without a project land in your Inbox."
+    :dismissible="false"
+  >
     <template #body>
       <UForm class="space-y-4" @submit="submit">
         <UInput
@@ -50,7 +56,6 @@ async function submit() {
           placeholder="What needs doing?"
           autofocus
           :loading="busy"
-          @keydown.esc="open = false"
         />
         <p v-if="localError" class="text-sm text-error">{{ localError }}</p>
         <div class="flex items-center justify-between gap-3">

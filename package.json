@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "run-p dev:frontend dev:api",
+    "dev:frontend": "vite",
     "dev:api": "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=$(sed -n 's/^SUPABASE_DB_URL=//p' .dev.vars 2>/dev/null) wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",

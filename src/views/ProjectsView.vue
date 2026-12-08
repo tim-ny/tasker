@@ -55,6 +55,7 @@ async function createProject() {
       spaceId: newProjectSpace.value === NO_SPACE ? null : newProjectSpace.value,
     });
     showProjectModal.value = false;
+    toast.add({ title: "Project created.", color: "success" });
     router.push({ name: "project", params: { id: project.id } });
   } catch (e) {
     toast.add({
@@ -73,6 +74,7 @@ async function createSpace() {
   try {
     await org.createSpace(name);
     showSpaceModal.value = false;
+    toast.add({ title: "Space created.", color: "success" });
   } catch (e) {
     toast.add({
       title: e instanceof Error ? e.message : "Could not create the space.",
@@ -85,7 +87,7 @@ async function createSpace() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-5 sm:px-6 lg:px-8">
     <div class="flex items-center justify-between gap-3">
       <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Projects</h1>
       <div class="flex gap-2">
@@ -146,6 +148,7 @@ async function createSpace() {
       v-model:open="showProjectModal"
       title="New project"
       description="Projects mint their own key, e.g. APP-12."
+      :dismissible="false"
     >
       <template #body>
         <UForm class="space-y-4" @submit="createProject">
@@ -182,6 +185,7 @@ async function createSpace() {
       v-model:open="showSpaceModal"
       title="New space"
       description="A space groups projects by life area, e.g. Work, Personal."
+      :dismissible="false"
     >
       <template #body>
         <UForm class="space-y-4" @submit="createSpace">
