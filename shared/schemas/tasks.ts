@@ -179,13 +179,3 @@ export interface StatusDto {
   color: string | null;
   rank: string;
 }
-
-export interface SearchHitDto {
-  id: string;
-  title: string;
-  projectId: string | null;
-  projectKey: string | null;
-  priority: Priority;
-  completedAt: string | null;
-  dueAt: string | null;
-}
