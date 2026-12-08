@@ -293,7 +293,7 @@ async function removeTask() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Task" :dismissible="false" :ui="{ content: 'w-full' }">
+  <ResponsiveModal v-model:open="open" title="Task" :dismissible="false" content-class="w-full">
     <template #body>
       <div v-if="task" class="space-y-5">
         <!-- Title + completion -->
@@ -433,9 +433,9 @@ async function removeTask() {
         <USkeleton class="h-8" />
       </div>
     </template>
-  </UModal>
+  </ResponsiveModal>
 
-  <UModal
+  <ResponsiveModal
     v-model:open="showDeleteConfirm"
     title="Delete task?"
     description="Are you sure you want to delete this task?"
@@ -462,5 +462,5 @@ async function removeTask() {
         />
       </div>
     </template>
-  </UModal>
+  </ResponsiveModal>
 </template>

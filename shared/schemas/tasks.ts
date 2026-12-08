@@ -75,7 +75,7 @@ export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
  * `scheduled_for`.
  */
 export const taskListQuerySchema = z.object({
-  view: z.enum(["today", "upcoming", "overdue", "inbox", "all"]).default("all"),
+  view: z.enum(["today", "upcoming", "overdue", "inbox", "all", "completed"]).default("all"),
   projectId: z.uuid().optional(),
   from: isoDateTime.optional(),
   to: isoDateTime.optional(),

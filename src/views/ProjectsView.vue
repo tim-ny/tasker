@@ -144,7 +144,7 @@ async function createSpace() {
     </div>
 
     <!-- New project -->
-    <UModal
+    <ResponsiveModal
       v-model:open="showProjectModal"
       title="New project"
       description="Projects mint their own key, e.g. APP-12."
@@ -178,10 +178,10 @@ async function createSpace() {
           </div>
         </UForm>
       </template>
-    </UModal>
+    </ResponsiveModal>
 
     <!-- New space -->
-    <UModal
+    <ResponsiveModal
       v-model:open="showSpaceModal"
       title="New space"
       description="A space groups projects by life area, e.g. Work, Personal."
@@ -198,6 +198,6 @@ async function createSpace() {
           </div>
         </UForm>
       </template>
-    </UModal>
+    </ResponsiveModal>
   </div>
 </template>

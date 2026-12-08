@@ -68,7 +68,7 @@ async function logout() {
       />
     </section>
 
-    <UModal
+    <ResponsiveModal
       v-model:open="showLogoutConfirm"
       title="Log out?"
       description="Are you sure you want to log out? You’ll need to sign in again."
@@ -93,6 +93,6 @@ async function logout() {
           />
         </div>
       </template>
-    </UModal>
+    </ResponsiveModal>
   </div>
 </template>

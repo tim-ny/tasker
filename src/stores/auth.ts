@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { ApiError, api } from "@/lib/api";
+import { clearPrivateDataCaches } from "@/lib/pwa";
 
 /**
  * Session state for the single owner (spec §3).
@@ -93,6 +94,7 @@ export const useAuthStore = defineStore("auth", {
       } catch {
         // Session may already be gone server-side; the cookie is cleared regardless.
       }
+      clearPrivateDataCaches();
       this.status = "anonymous";
       this.error = null;
     },
