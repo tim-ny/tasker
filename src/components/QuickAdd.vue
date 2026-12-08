@@ -30,6 +30,7 @@ async function submit() {
   try {
     await tasks.create({ title: value });
     title.value = "";
+    toast.add({ title: "Task added.", color: "success" });
   } catch (e) {
     localError.value = e instanceof Error ? e.message : "Could not reach the server.";
     toast.add({ title: localError.value, color: "error" });

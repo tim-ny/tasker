@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     PasskeyManager: typeof import('./src/components/PasskeyManager.vue')['default']
+    ProjectKanban: typeof import('./src/components/ProjectKanban.vue')['default']
     QuickAdd: typeof import('./src/components/QuickAdd.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

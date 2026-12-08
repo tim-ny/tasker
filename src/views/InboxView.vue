@@ -24,6 +24,7 @@ async function submit() {
   try {
     await tasks.create({ title });
     capture.value = "";
+    toast.add({ title: "Task added.", color: "success" });
   } catch (e) {
     toast.add({
       title: e instanceof Error ? e.message : "Could not add the task.",
@@ -36,7 +37,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="mx-auto w-full max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
     <div class="flex items-baseline justify-between gap-3">
       <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Inbox</h1>
       <span class="tabular-nums text-sm text-muted">{{ list.length }} open</span>
@@ -56,6 +57,7 @@ async function submit() {
     <TaskList
       :tasks="list"
       :loading="loading"
+      view-key="inbox"
       empty-icon="i-tabler-inbox"
       empty-title="Your inbox is empty"
       empty-hint="Tasks without a project land here — capture first, organize later."

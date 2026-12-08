@@ -84,6 +84,7 @@ export const useTasksStore = defineStore("tasks", {
           this.lists[key] = copy;
         }
       }
+      if (this.searchResults) this.searchResults = this.searchResults.map((t) => (t.id === next.id ? next : t));
       if (this.detailTask?.id === next.id) this.detailTask = next;
     },
 
@@ -106,6 +107,7 @@ export const useTasksStore = defineStore("tasks", {
       };
 
       for (const [key, list] of Object.entries(this.lists)) this.lists[key] = list.map(apply);
+      if (this.searchResults) this.searchResults = this.searchResults.map(apply);
       if (this.detailTask) this.detailTask = apply(this.detailTask);
     },
 
@@ -117,6 +119,7 @@ export const useTasksStore = defineStore("tasks", {
     async patch(id: string, patch: TaskUpdateInput) {
       const beforeLists = clone(this.lists);
       const beforeDetail = this.detailTask;
+      const beforeSearchResults = clone(this.searchResults);
       this.applyLocal(id, patch);
       try {
         const { task } = await api.patch<{ task: TaskDto }>(`/api/tasks/${id}`, patch);
@@ -125,6 +128,7 @@ export const useTasksStore = defineStore("tasks", {
       } catch (e) {
         this.lists = beforeLists;
         this.detailTask = beforeDetail;
+        this.searchResults = beforeSearchResults;
         throw e;
       }
     },
@@ -147,13 +151,18 @@ export const useTasksStore = defineStore("tasks", {
     },
 
     async openDetail(id: string) {
+      const toast = useToast();
       this.detailTaskId = id;
       // Show the cached copy immediately, then reconcile with the server
       this.detailTask = this.findTask(id);
       try {
         const { task } = await api.get<{ task: TaskDto }>(`/api/tasks/${id}`);
-        if (this.detailTaskId === id) this.detailTask = task;
+        if (this.detailTaskId === id) {
+          this.detailTask = task;
+          toast.add({ title: "Task opened.", color: "neutral" });
+        }
       } catch {
+        toast.add({ title: "Could not load the task.", color: "error" });
         if (!this.detailTask) this.closeDetail();
       }
     },

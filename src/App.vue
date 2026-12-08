@@ -4,7 +4,7 @@ import { RouterView } from "vue-router";
 
 <template>
   <!-- UApp provides Nuxt UI's toast / tooltip / modal providers. -->
-  <UApp>
+  <UApp :toaster="{ position: 'top-center' }">
     <RouterView />
   </UApp>
 </template>
