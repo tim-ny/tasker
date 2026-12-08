@@ -28,12 +28,12 @@
     "enabled": true
   },
   // Create remotely, then replace the placeholder id:
-  //   npx wrangler d1 create cloudflare-db
+  //   npx wrangler d1 create tasker
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cloudflare-db",
-      "database_id": "d18393ae-d617-4068-b532-9832c573293a",
+      "database_name": "tasker",
+      "database_id": "23d57efb-a4aa-48f6-95dd-66c0747b4b7e",
       "migrations_dir": "d1/migrations"
     }
   ]

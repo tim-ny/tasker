@@ -38,7 +38,7 @@ Read this whole file before writing code. When this file and your habits disagre
 | Frontend | Vue 3 SPA/PWA with **Nuxt UI v4** components (Vite plugin), Tailwind 4, Pinia, vue-router |
 | Query layer | **Drizzle ORM** (Cloudflare D1 driver) |
 
-The original schema was designed in `personal_os.dbml` (PostgreSQL flavored). On this `cloudflare-db` branch, the currently implemented D1 schema + seeds live in `d1/migrations/`, with matching Drizzle tables in `worker/db/schema.ts`. Section 5 lists runtime conventions.
+The original schema was designed in `personal_os.dbml` (PostgreSQL flavored). The currently implemented D1 schema + seeds live in `d1/migrations/`, with matching Drizzle tables in `worker/db/schema.ts`. Section 5 lists runtime conventions.
 
 ### Cloudflare D1 rules (important)
 - Migrations live in `d1/migrations/`. Never edit an applied migration; add a new one.
