@@ -37,7 +37,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="w-full space-y-4 px-4 py-5 sm:px-6 lg:px-8">
     <div class="flex items-baseline justify-between gap-3">
       <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Inbox</h1>
       <span class="tabular-nums text-sm text-muted">{{ list.length }} open</span>

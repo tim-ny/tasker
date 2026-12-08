@@ -161,18 +161,13 @@ export const useTasksStore = defineStore("tasks", {
     },
 
     async openDetail(id: string) {
-      const toast = useToast();
       this.detailTaskId = id;
       // Show the cached copy immediately, then reconcile with the server
       this.detailTask = this.findTask(id);
       try {
         const { task } = await api.get<{ task: TaskDto }>(`/api/tasks/${id}`);
-        if (this.detailTaskId === id) {
-          this.detailTask = task;
-          toast.add({ title: "Task opened.", color: "neutral" });
-        }
+        if (this.detailTaskId === id) this.detailTask = task;
       } catch {
-        toast.add({ title: "Could not load the task.", color: "error" });
         if (!this.detailTask) this.closeDetail();
       }
     },
