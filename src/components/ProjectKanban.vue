@@ -117,14 +117,6 @@ function moveToStatus(taskId: string, value: unknown): void {
   emit("move", taskId, statusId);
 }
 
-function canReorder(task: TaskDto, columnId: string, direction: -1 | 1): boolean {
-  const list = sortedTasks(columnId);
-  const currentIndex = list.findIndex((item) => item.id === task.id);
-  if (currentIndex === -1) return false;
-  const nextIndex = currentIndex + direction;
-  return nextIndex >= 0 && nextIndex < list.length;
-}
-
 function onCardKeydown(event: KeyboardEvent, task: TaskDto, columnId: string): void {
   if (event.target !== event.currentTarget || !event.shiftKey) return;
 
@@ -190,7 +182,7 @@ function dueLabel(task: TaskDto): string {
 
       <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
         <article
-          v-for="(task, taskIndex) in sortedTasks(column.id)"
+          v-for="task in sortedTasks(column.id)"
           :key="task.id"
           draggable="true"
           class="group rounded-lg border border-default bg-default p-3 shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -257,56 +249,6 @@ function dueLabel(task: TaskDto): string {
               @update:model-value="(value) => moveToStatus(task.id, value)"
             />
 
-            <div class="flex items-center justify-between gap-1">
-              <UButton
-                type="button"
-                icon="i-tabler-arrow-up"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                square
-                aria-label="Move task up"
-                :title="`Move up. Card ${taskIndex + 1}; Shift+ArrowUp also works.`"
-                :disabled="!canReorder(task, column.id, -1)"
-                @click.stop="reorderWithinColumn(task.id, column.id, -1)"
-              />
-              <UButton
-                type="button"
-                icon="i-tabler-arrow-down"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                square
-                aria-label="Move task down"
-                title="Move down. Shift+ArrowDown also works."
-                :disabled="!canReorder(task, column.id, 1)"
-                @click.stop="reorderWithinColumn(task.id, column.id, 1)"
-              />
-              <UButton
-                type="button"
-                icon="i-tabler-arrow-left"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                square
-                aria-label="Move task to previous status"
-                title="Move to previous column. Shift+ArrowLeft also works."
-                :disabled="columns.findIndex((c) => c.id === column.id) === 0"
-                @click.stop="moveToAdjacentColumn(task, column.id, -1)"
-              />
-              <UButton
-                type="button"
-                icon="i-tabler-arrow-right"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                square
-                aria-label="Move task to next status"
-                title="Move to next column. Shift+ArrowRight also works."
-                :disabled="columns.findIndex((c) => c.id === column.id) === columns.length - 1"
-                @click.stop="moveToAdjacentColumn(task, column.id, 1)"
-              />
-            </div>
           </div>
         </article>
 
