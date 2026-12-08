@@ -30,11 +30,11 @@ const primaryNav = [
 ];
 
 const mobileNav = [
-  { to: "/today", label: "Today", icon: "i-tabler-calendar-event" },
-  { to: "/inbox", label: "Inbox", icon: "i-tabler-inbox" },
-  { to: "/projects", label: "Projects", icon: "i-tabler-folder" },
-  { to: "/upcoming", label: "Upcoming", icon: "i-tabler-calendar-month" },
-  { to: "/settings", label: "Settings", icon: "i-tabler-settings" },
+  { to: "/today", label: "Today", icon: "i-tabler-calendar-event", iconActive: "i-tabler-calendar-event-filled" },
+  { to: "/inbox", label: "Inbox", icon: "i-tabler-inbox", iconActive: "i-tabler-inbox-filled" },
+  { to: "/projects", label: "Projects", icon: "i-tabler-folder", iconActive: "i-tabler-folder-filled" },
+  { to: "/upcoming", label: "Upcoming", icon: "i-tabler-calendar-month", iconActive: "i-tabler-calendar-month-filled" },
+  { to: "/settings", label: "Settings", icon: "i-tabler-settings", iconActive: "i-tabler-settings-filled" },
 ];
 
 function submitSearch() {
@@ -224,7 +224,10 @@ onUnmounted(() => {
             :aria-current="isRouteActive(item.to, route.path) ? 'page' : undefined"
             @click="navigate"
           >
-            <UIcon :name="item.icon" class="size-5" />
+            <UIcon
+              :name="isRouteActive(item.to, route.path) ? item.iconActive : item.icon"
+              class="size-5"
+            />
             <span>{{ item.label }}</span>
           </ULink>
         </RouterLink>

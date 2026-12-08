@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "tasker",
-  "short_name": "tasker",
+  "name": "Tasker",
+  "short_name": "Tasker",
   "description": "Private tasks, projects, Kanban, recurring work, and notes.",
   "start_url": "/",
   "scope": "/",
