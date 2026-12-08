@@ -20,7 +20,8 @@ const isMobile = useMediaQuery("(max-width: 639px)");
     direction="bottom"
     :title="title"
     :description="description"
-    :dismissible="dismissible ?? true"
+    :dismissible="true"
+    :close="true"
     :ui="{ content: contentClass }"
   >
     <template #body>

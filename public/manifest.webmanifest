@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "tasker",
-  "short_name": "tasker",
+  "name": "Tasker",
+  "short_name": "Tasker",
   "description": "Private tasks, projects, Kanban, recurring work, and notes.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "theme_color": "#1d4ed8",
   "lang": "en",
   "categories": ["productivity", "utilities"],
   "icons": [

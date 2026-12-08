@@ -40,7 +40,9 @@ export default defineConfig({
       },
       ui: {
         colors: {
-          neutral: "neutral",
+          primary: "blue",
+          secondary: "sky",
+          neutral: "slate",
         },
         icons: {
           arrowDown: "i-tabler-arrow-down",

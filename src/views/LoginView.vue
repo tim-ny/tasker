@@ -39,7 +39,7 @@ async function submitPasskey() {
   <div class="flex min-h-dvh items-center justify-center bg-muted px-4 py-10">
     <UForm class="mx-auto w-full max-w-sm space-y-5 rounded-xl border border-default bg-default p-6" @submit="submit">
       <div class="space-y-1 text-center">
-        <h1 class="text-xl font-semibold tracking-tight">tasker</h1>
+        <h1 class="text-xl font-semibold tracking-tight">Tasker</h1>
         <p class="text-sm text-muted">Enter your PIN or use a passkey to unlock.</p>
       </div>
 
