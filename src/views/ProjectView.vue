@@ -134,7 +134,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="w-full space-y-4 px-4 py-5 sm:px-6 lg:px-8">
     <UButton
       color="neutral"
       variant="ghost"

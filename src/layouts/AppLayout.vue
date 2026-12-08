@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import QuickAdd from "@/components/QuickAdd.vue";
 import TaskDetail from "@/components/TaskDetail.vue";
+import { isRouteActive } from "@/lib/navigation";
 import { useTasksStore } from "@/stores/tasks";
 
 /**
@@ -98,15 +99,16 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           :key="item.to"
           :to="item.to"
           custom
-          v-slot="{ href, navigate, isActive }"
+          v-slot="{ href, navigate }"
         >
           <ULink
             :href="href"
             class="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-elevated hover:text-highlighted"
             :class="
-              isActive ? 'bg-elevated font-medium text-highlighted' : 'text-muted'
+              isRouteActive(item.to, route.path) ? 'bg-elevated font-medium text-highlighted' : 'text-muted'
             "
-            :aria-current="isActive ? 'page' : undefined"
+            :active="isRouteActive(item.to, route.path)"
+            :aria-current="isRouteActive(item.to, route.path) ? 'page' : undefined"
             @click="navigate"
           >
             <UIcon :name="item.icon" class="size-4 shrink-0" />
@@ -119,15 +121,16 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         <RouterLink
           to="/settings"
           custom
-          v-slot="{ href, navigate, isActive }"
+          v-slot="{ href, navigate }"
         >
           <ULink
             :href="href"
             class="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-elevated hover:text-highlighted"
             :class="
-              isActive ? 'bg-elevated font-medium text-highlighted' : 'text-muted'
+              isRouteActive('/settings', route.path) ? 'bg-elevated font-medium text-highlighted' : 'text-muted'
             "
-            :aria-current="isActive ? 'page' : undefined"
+            :active="isRouteActive('/settings', route.path)"
+            :aria-current="isRouteActive('/settings', route.path) ? 'page' : undefined"
             @click="navigate"
           >
             <UIcon name="i-tabler-settings" class="size-4 shrink-0" />
@@ -185,13 +188,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           :key="item.to"
           :to="item.to"
           custom
-          v-slot="{ href, navigate, isActive }"
+          v-slot="{ href, navigate }"
         >
           <ULink
             :href="href"
             class="flex flex-col items-center justify-center gap-1 text-[11px] transition-colors"
-            :class="isActive ? 'font-medium text-highlighted' : 'text-muted'"
-            :aria-current="isActive ? 'page' : undefined"
+            :class="isRouteActive(item.to, route.path) ? 'font-medium text-highlighted' : 'text-muted'"
+            :active="isRouteActive(item.to, route.path)"
+            :aria-current="isRouteActive(item.to, route.path) ? 'page' : undefined"
             @click="navigate"
           >
             <UIcon :name="item.icon" class="size-5" />

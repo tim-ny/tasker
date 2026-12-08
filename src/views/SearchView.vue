@@ -51,7 +51,7 @@ watch(
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="w-full space-y-4 px-4 py-5 sm:px-6 lg:px-8">
     <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Search</h1>
 
     <UInput

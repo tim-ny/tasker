@@ -239,7 +239,6 @@ async function updateTask() {
   if (completed.value !== originallyCompleted) patch.completed = completed.value;
   if (Object.keys(patch).length === 0) {
     open.value = false;
-    toast.add({ title: "No changes to update.", color: "neutral" });
     return;
   }
 
@@ -294,7 +293,7 @@ async function removeTask() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Task" :dismissible="false" :ui="{ content: 'sm:max-w-lg' }">
+  <UModal v-model:open="open" title="Task" :dismissible="false" :ui="{ content: 'w-full' }">
     <template #body>
       <div v-if="task" class="space-y-5">
         <!-- Title + completion -->

@@ -166,7 +166,7 @@ function dueLabel(task: TaskDto): string {
     <section
       v-for="column in columns"
       :key="column.id"
-      class="flex min-h-72 w-72 shrink-0 snap-start flex-col rounded-xl border border-default bg-muted/35 transition-colors sm:w-80"
+      class="flex h-[70dvh] min-h-72 max-h-[calc(100dvh-12rem)] w-72 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-default bg-muted/35 transition-colors sm:w-80"
       :class="dropTargetId === column.id ? 'border-primary bg-primary/5' : ''"
       :aria-label="`${column.name} tasks`"
       @dragenter.prevent="dropTargetId = column.id"
@@ -188,7 +188,7 @@ function dueLabel(task: TaskDto): string {
         </span>
       </header>
 
-      <div class="flex flex-1 flex-col gap-2 p-2">
+      <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
         <article
           v-for="(task, taskIndex) in sortedTasks(column.id)"
           :key="task.id"
@@ -312,7 +312,7 @@ function dueLabel(task: TaskDto): string {
 
         <div
           v-if="sortedTasks(column.id).length === 0"
-          class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-default px-3 py-8 text-center text-xs text-dimmed"
+          class="w-full rounded-lg border border-dashed border-default px-3 py-8 text-center text-xs text-dimmed"
         >
           Drop tasks here, or move a task here with its status control.
         </div>

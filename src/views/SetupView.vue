@@ -39,7 +39,7 @@ async function submit() {
 
 <template>
   <div class="flex min-h-dvh items-center justify-center bg-muted px-4 py-10">
-    <div class="w-full max-w-sm rounded-xl border border-default bg-default p-6 shadow-sm">
+    <div class="w-full rounded-xl border border-default bg-default p-6 shadow-sm">
       <div class="mb-6 space-y-1 text-center">
         <h1 class="text-xl font-semibold">tasker</h1>
         <p class="text-sm text-muted">First-run setup — choose the PIN that unlocks this app.</p>

@@ -104,7 +104,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+  <div class="w-full space-y-5 px-4 py-5 sm:px-6 lg:px-8">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Upcoming</h1>
       <div class="flex flex-wrap items-center gap-3">

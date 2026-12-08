@@ -30,7 +30,7 @@ async function logout() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-2xl space-y-8 px-4 py-8 lg:px-8">
+  <div class="w-full space-y-8 px-4 py-8 lg:px-8">
     <h1 class="hidden text-2xl font-semibold tracking-tight lg:block">Settings</h1>
 
     <section class="space-y-3">
