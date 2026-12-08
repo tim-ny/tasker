@@ -302,7 +302,7 @@ async function removeTask() {
             :model-value="completed"
             aria-label="Completed"
             class="shrink-0"
-            @update:model-value="(value) => (completed = value === true)"
+            @update:model-value="(value: unknown) => (completed = value === true)"
           />
           <UInput
             v-model="title"

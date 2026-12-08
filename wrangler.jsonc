@@ -27,15 +27,14 @@
   "observability": {
     "enabled": true
   },
-  // Replace <HYPERDRIVE_ID> after creating it:
-  //   npx wrangler hyperdrive create tasker-db --connection-string="<supabase pooler url>"
-  // Local dev gets its connection string from the environment variable
-  // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE — the dev:api
-  // npm script sets it from SUPABASE_DB_URL in .dev.vars.
-  "hyperdrive": [
+  // Create remotely, then replace the placeholder id:
+  //   npx wrangler d1 create cloudflare-db
+  "d1_databases": [
     {
-      "binding": "HYPERDRIVE",
-      "id": "9086842317cb46b284c3064e6e83379c"
+      "binding": "DB",
+      "database_name": "cloudflare-db",
+      "database_id": "d18393ae-d617-4068-b532-9832c573293a",
+      "migrations_dir": "d1/migrations"
     }
   ]
 }

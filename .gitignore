@@ -42,6 +42,4 @@ __screenshots__/
 .wrangler/
 .dev.vars
 
-# Supabase local
-supabase/.temp/
 .setup-token.txt

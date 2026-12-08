@@ -16,7 +16,7 @@ import {
   passkeyRegistrationVerificationSchema,
   passkeyRenameSchema,
 } from "../../shared/schemas/auth";
-import { withDatabase, type Db } from "../db/client";
+import { transaction, withDatabase, type Db } from "../db/client";
 import { authConfig, authEvents, passkeys, webauthnChallenges, type AuthEventType } from "../db/schema";
 import type { Env } from "../env";
 import { apiError } from "../lib/http";
@@ -72,7 +72,7 @@ export const passkeyRoutes = new Hono<Ctx>()
     const meta = requestMeta(c);
 
     const result = await withDatabase(c.env, async (db) => {
-      return db.transaction(async (tx) => {
+      return transaction(db, async (tx) => {
         const targetRows = await tx.select().from(passkeys).where(eq(passkeys.id, id)).limit(1);
         const target = targetRows[0];
         if (!target || target.revokedAt) return "not_found" as const;
@@ -173,7 +173,7 @@ export const passkeyRoutes = new Hono<Ctx>()
     const name = parsed.data.name ?? "Passkey";
 
     const inserted = await withDatabase(c.env, async (db) => {
-      return db.transaction(async (tx) => {
+      return transaction(db, async (tx) => {
         const active = await tx.select({ id: passkeys.id }).from(passkeys).where(isNull(passkeys.revokedAt));
         if (active.length === 0 && session.method !== "pin") return null;
 
@@ -286,7 +286,7 @@ export const passkeyAuthenticationRoutes = new Hono<Ctx>()
     const token = generateSessionToken();
     const tokenHash = await hashSessionToken(token);
     const expiresAt = await withDatabase(c.env, async (db) => {
-      return db.transaction(async (tx) => {
+      return transaction(db, async (tx) => {
         await tx
           .update(passkeys)
           .set({ signCount: verification.authenticationInfo.newCounter, lastUsedAt: now })

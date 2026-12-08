@@ -29,23 +29,22 @@ Read this whole file before writing code. When this file and your habits disagre
 | Area | Decision |
 |---|---|
 | Hosting | Cloudflare Workers (static assets + API in one Worker project) |
-| Database | **Supabase Postgres** (accessed only from the Worker via Hyperdrive; never from the browser) |
-| Files | **Supabase Storage** — private buckets, served via short-lived signed URLs |
+| Database | **Cloudflare D1** (SQLite, accessed only from the Worker through the `DB` binding; never from the browser) |
+| Files | **Cloudflare R2** — private buckets, served via short-lived signed URLs |
 | Scheduled work | Workers Cron Triggers (reminders, recurring tasks, automations, backups) |
-| Auth | Secret PIN (hashed) **or** passkey (WebAuthn). Nothing else. **Not** Supabase Auth. |
+| Auth | Secret PIN (hashed) **or** passkey (WebAuthn). Nothing else. **Not** third-party auth. |
 | Language | TypeScript end to end |
 | Users | Exactly one owner |
 | Frontend | Vue 3 SPA/PWA with **Nuxt UI v4** components (Vite plugin), Tailwind 4, Pinia, vue-router |
-| Query layer | **Drizzle ORM** (node-postgres driver through Hyperdrive) |
+| Query layer | **Drizzle ORM** (Cloudflare D1 driver) |
 
-The schema was designed in `personal_os.dbml` (PostgreSQL flavored) and **that file is the source of truth for tables and relationships.** Because Supabase is Postgres, it maps directly — section 5 lists the Postgres conventions.
+The original schema was designed in `personal_os.dbml` (PostgreSQL flavored). On this `cloudflare-db` branch, the currently implemented D1 schema + seeds live in `d1/migrations/`, with matching Drizzle tables in `worker/db/schema.ts`. Section 5 lists runtime conventions.
 
-### Supabase rules (important)
-- Migrations live in `supabase/migrations/` (Supabase CLI). Never edit an applied migration; add a new one.
-- Tables are created **by migrations only** — never via the dashboard (dashboard-created tables get RLS enabled by default).
-- RLS stays **off** for all tables: nothing in this app queries Supabase directly. The Vue app only talks to `/api/*`; the service-role key and DB connection strings live in Worker secrets and never reach the browser.
-- Free-tier projects **pause after ~1 week of inactivity** — a daily keep-alive (or Pro plan) is required or cron/automations silently stop.
-- No automated backups on free tier — the Phase 8 export/backup plan is mandatory, not optional.
+### Cloudflare D1 rules (important)
+- Migrations live in `d1/migrations/`. Never edit an applied migration; add a new one.
+- Tables are created **by migrations only**. The Vue app only talks to `/api/*`; the D1 binding lives in the Worker and never reaches the browser.
+- Local development uses Wrangler-managed D1 storage under `.wrangler/state`; remote development/deployment requires a real `database_id`.
+- Phase 8 export/backup remains mandatory; don't rely on untested external backups.
 
 ---
 
@@ -80,7 +79,7 @@ There is no user account. The app is locked until the owner proves identity.
 ### Hardening checklist
 - Security headers: strict CSP, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`, HSTS.
 - Rate limit auth endpoints (Cloudflare rate limiting rules or a DB-based counter).
-- Secrets only via `wrangler secret` (pepper, setup token, VAPID private key, Supabase service-role key). Never commit secrets.
+- Secrets only via `wrangler secret` (pepper, setup token, VAPID private key). Never commit secrets.
 - Validate all input with Zod. Parameterize every SQL query. Sanitize rendered markdown (no raw HTML injection).
 - Attachments are served through authenticated routes or short-lived signed URLs, never public buckets.
 
@@ -113,7 +112,7 @@ Grouped by area. Phase numbers refer to section 8.
 - Note properties (frontmatter) and aliases.
 - Version history in `note_versions` (snapshot on meaningful change, not every keystroke).
 - Nested tags like `work/clients/acme`, shared by tasks, notes and projects.
-- Full-text search across tasks and notes using Postgres full-text (`tsvector` + GIN).
+- Full-text search across tasks and notes using D1 FTS5.
 - Command palette (Ctrl/Cmd+K) to jump to anything and run actions.
 
 ### Views and customization (Notion)
@@ -139,33 +138,34 @@ Grouped by area. Phase numbers refer to section 8.
 ### Collaboration-free extras
 - Comments on tasks, notes and projects act as a private journal/log.
 - `activity_log` records changes (field, old value, new value, source) for history, "what did I do this week", and undo.
-- Attachments stored in Supabase Storage (private bucket), referenced from `attachments` (store path + sha256 for dedupe).
+- Attachments stored in Cloudflare R2 (private bucket), referenced from `attachments` (store path + sha256 for dedupe).
 
 ---
 
-## 5. Data rules (Supabase / PostgreSQL)
+## 5. Data rules (Cloudflare D1 / SQLite)
 
-Implement `personal_os.dbml` with these Postgres conventions (migrations in `supabase/migrations/`):
+Implement currently supported tables in `d1/migrations/` with these SQLite conventions:
 
-- `uuid` → `uuid PRIMARY KEY DEFAULT gen_random_uuid()`; the API may also generate ids with `crypto.randomUUID()`.
-- `jsonb` → native `JSONB`. Validate with Zod on write.
-- `timestamptz` → native `TIMESTAMPTZ` (UTC). `date` → native `DATE`. Keep the owner's timezone in `settings` and convert at the edges.
-- `boolean` → native `BOOLEAN`.
-- Enums → `TEXT` with a `CHECK (col IN (...))` constraint (not native PG enum types — easier to evolve).
-- `bigint [increment]` → `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`.
-- `varchar` → `TEXT` (with a `length()` CHECK where the DBML sets a max, e.g. `projects.key`).
-- Unique indexes where a column may be NULL (`tasks (project_id, number)`, `notes.slug`) keep Postgres's default **NULLS DISTINCT** so multiple NULLs don't collide. Where NULL must also be unique (root `folders (parent_id, name)`, global `custom_fields (project_id, applies_to, name)`), use `NULLS NOT DISTINCT`.
+- `uuid` → `TEXT PRIMARY KEY`; generate ids in the API with `crypto.randomUUID()`.
+- JSON → `TEXT` containing JSON; validate with Zod on write. (Drizzle `json` mode handles encoding/decoding.)
+- `timestamptz` → `INTEGER` Unix epoch **milliseconds** (UTC). `date` → `TEXT` `yyyy-mm-dd`. Keep the owner's timezone in `settings` and convert at the edges.
+- `boolean` → `INTEGER` `0` / `1`, exposed through Drizzle `mode: "boolean"`.
+- Enums → `TEXT` with a `CHECK (col IN (...))` constraint.
+- `bigint [increment]` → `INTEGER PRIMARY KEY AUTOINCREMENT`.
+- `varchar` → `TEXT` (with a `length()` CHECK where a max is required, e.g. `projects.key`).
+- SQLite `UNIQUE` uses **NULLS DISTINCT**. Check current D1/SQLite version before relying on `NULLS NOT DISTINCT`; implement an explicit partial unique index when `NULL` must also be unique.
 - `auth_config` is a singleton: `CHECK (id = 1)`.
-- Foreign keys are real and enforced. Polymorphic references (`entity_type` + `entity_id`) cannot have FKs, so enforce them in code and delete dependent rows in the same transaction when deleting an entity.
-- Full-text search: stored generated `TSVECTOR` columns (`to_tsvector('english', ...)`) on `tasks (title, content_md)` and `notes (title, content_md)` with GIN indexes — always in sync, no triggers. Add `pg_trgm` GIN indexes later if fuzzy/partial matching is needed.
-- `rank` columns are fractional-index strings. Reordering updates only the moved row.
+- Foreign keys are real and enforced. Polymorphic references (`entity_type` + `entity_id`) cannot have FKs, so enforce them in code and delete dependent rows atomically when deleting an entity.
+- Full-text search, when added, should use **D1 FTS5** shadow tables + triggers, or an explicitly synced index; don't assume Postgres `TSVECTOR` / GIN.
+- `rank` columns are fractional-index strings. Reordering updates only the moved row. (The currently implemented D1 Kanban reorder renumbers a scope.)
 - Soft delete via `deleted_at`; archive via `archived_at`. Default queries exclude both — use partial indexes (`WHERE deleted_at IS NULL AND archived_at IS NULL`) for hot list queries.
 
-### Postgres-specific rules
-- Use **real transactions** (`db.transaction(...)`) for anything atomic — e.g. minting a task number from `projects.next_task_number` and inserting the task.
-- Keep hot queries indexed anyway; check plans with `EXPLAIN ANALYZE` for list, search, backlink and agenda queries.
+### D1-specific rules
+- D1 has **no interactive `BEGIN` / `COMMIT` transaction**. Atomic multi-statement writes must use `D1Database.batch(...)` (or be expressed as one atomic SQL statement).
+- **Current port status:** `worker/db/client.ts` `transaction()` is a sequential compatibility shim, **not atomic**. Multi-write handlers need conversion to `batch` or stronger coordination before relying on rollback guarantees. Atomic individual updates such as `mintTaskNumber` still rely on SQLite statement atomicity.
+- Keep hot queries indexed; check `EXPLAIN QUERY PLAN`.
 - Paginate lists. Never `SELECT *` over large text columns for list views; fetch content only on open.
-- Migrations: numbered SQL files in `supabase/migrations/`, applied with the Supabase CLI. Never edit an applied migration; add a new one. Seed data (default workflow, default task types, singleton `auth_config` row) goes in a migration.
+- Migrations: numbered SQL files in `d1/migrations/`, applied with `wrangler d1 migrations apply`. Never edit an applied migration; add a new one. Seeds go in a migration.
 
 ---
 
@@ -198,15 +198,15 @@ Implement `personal_os.dbml` with these Postgres conventions (migrations in `sup
 
 Complete one phase at a time. Each phase must run, be deployable, and keep existing features working before starting the next.
 
-0. **Foundation**: repo, Wrangler config + Hyperdrive to Supabase, schema migration in `supabase/migrations/`, Hono API skeleton, frontend shell (Vue + Nuxt UI), `/setup`, PIN login, sessions, security headers. Deployable and locked down.
+0. **Foundation**: repo, Wrangler config + Cloudflare D1, schema migration in `d1/migrations/`, Hono API skeleton, frontend shell (Vue + Nuxt UI), `/setup`, PIN login, sessions, security headers. Deployable and locked down.
 1. **Core tasks**: spaces, projects, Inbox, statuses/workflows, tasks CRUD, tags, priorities, due dates, Today / Upcoming / Overdue views, search.
 2. **Boards and structure**: board view with drag and drop, subtasks, checklists, epics, relations, activity log, comments.
 3. **Time and reminders**: recurring tasks, reminders, Cron Trigger, Web Push, time tracking.
-4. **Notes**: markdown notes, folders, wikilinks, backlinks, daily notes, full-text search, version history, attachments in Supabase Storage.
+4. **Notes**: markdown notes, folders, wikilinks, backlinks, daily notes, full-text search, version history, attachments in Cloudflare R2.
 5. **Passkeys**: WebAuthn registration and login, passkey management, session management UI.
 6. **Power features**: custom fields, saved views (table, calendar, timeline, graph), sprints, milestones, templates.
 7. **Automations and habits**: automation engine with run log, contexts, habits, location reminders (client-assisted).
-8. **Safety net**: JSON + Markdown export, import, scheduled backups to Supabase Storage, restore procedure documented.
+8. **Safety net**: JSON + Markdown export, import, scheduled backups to Cloudflare R2, restore procedure documented.
 
 ---
 
@@ -223,6 +223,6 @@ Complete one phase at a time. Each phase must run, be deployable, and keep exist
 
 - Work in small steps; don't rewrite unrelated code.
 - Don't add libraries, services or features outside this spec without asking.
-- If a requirement conflicts with Cloudflare or Supabase limits (CPU time, connection limits, project pausing, request size), say so and propose the smallest change that works.
+- If a requirement conflicts with Cloudflare limits (CPU time, D1 limits, connection limits, request size), say so and propose the smallest change that works.
 - Prefer boring, well-supported solutions over clever ones.
 - Keep this file updated if a decision changes, so it stays the single source of truth.

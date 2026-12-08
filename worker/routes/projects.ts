@@ -9,7 +9,7 @@ import {
   type SpaceDto,
   type StatusDto,
 } from "../../shared/schemas/tasks";
-import { withDatabase, type Db } from "../db/client";
+import { transaction, withDatabase, type Db } from "../db/client";
 import { projects, spaces, statuses, tasks, workflows, type Project, type Space } from "../db/schema";
 import type { Env } from "../env";
 import { logActivity } from "../lib/activity";
@@ -123,8 +123,8 @@ export const projectRoutes = new Hono<Ctx>()
       db
         .select({
           p: projects,
-          // ::int — count() is bigint (string over the wire); cast to number
-          openCount: sql<number>`coalesce(count(${tasks.id}) filter (where ${tasks.completedAt} is null), 0)::int`,
+          // SQLite count() is integer; no Postgres ::int cast is needed.
+          openCount: sql<number>`coalesce(count(${tasks.id}) filter (where ${tasks.completedAt} is null), 0)`,
         })
         .from(projects)
         .leftJoin(
@@ -144,7 +144,7 @@ export const projectRoutes = new Hono<Ctx>()
     const input = parsed.data;
 
     const dto = await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         if (input.spaceId) {
           const space = await getSpace(tx, input.spaceId);
           if (!space) throw badRequest("Unknown space.");
@@ -198,7 +198,7 @@ export const projectRoutes = new Hono<Ctx>()
       const rows = await db
         .select({
           p: projects,
-          openCount: sql<number>`coalesce(count(${tasks.id}) filter (where ${tasks.completedAt} is null), 0)::int`,
+          openCount: sql<number>`coalesce(count(${tasks.id}) filter (where ${tasks.completedAt} is null), 0)`,
         })
         .from(projects)
         .leftJoin(
@@ -223,7 +223,7 @@ export const projectRoutes = new Hono<Ctx>()
     const patch = parsed.data;
 
     const dto = await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         const rows = await tx.select().from(projects).where(eq(projects.id, id)).limit(1);
         const project = rows[0];
         if (!project) throw notFound("Project not found.");

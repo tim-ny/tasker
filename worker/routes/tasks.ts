@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import {
   searchQuerySchema,
   taskCreateSchema,
@@ -10,7 +10,7 @@ import {
   type TagDto,
   type TaskDto,
 } from "../../shared/schemas/tasks";
-import { withDatabase, type Db } from "../db/client";
+import { transaction, withDatabase, type Db } from "../db/client";
 import {
   activityLog,
   projects,
@@ -375,7 +375,10 @@ export const taskRoutes = new Hono<Ctx>()
           and(
             isNull(tasks.deletedAt),
             isNull(tasks.archivedAt),
-            or(ilike(tasks.title, pattern), ilike(tasks.contentMd, pattern)),
+            or(
+              sql`${tasks.title} LIKE ${pattern} ESCAPE '\\'`,
+              sql`${tasks.contentMd} LIKE ${pattern} ESCAPE '\\'`,
+            ),
           ),
         )
         // Open tasks first (NULLS FIRST under DESC), then most recent
@@ -478,7 +481,7 @@ export const taskRoutes = new Hono<Ctx>()
     }
 
     const dto = await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         const project = input.projectId ? await getProject(tx, input.projectId, false) : null;
         if (input.projectId && !project) throw badRequest("Unknown project.");
 
@@ -548,7 +551,7 @@ export const taskRoutes = new Hono<Ctx>()
     if (!parsed.success) throw badRequest("Invalid reorder request.");
 
     const dto = await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         const rows = await tx
           .select()
           .from(tasks)
@@ -617,7 +620,7 @@ export const taskRoutes = new Hono<Ctx>()
     const patch = parsed.data;
 
     const dto = await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         const rows = await tx
           .select()
           .from(tasks)
@@ -851,7 +854,7 @@ export const taskRoutes = new Hono<Ctx>()
     const id = c.req.param("id");
     if (!isUuid(id)) throw notFound("Task not found.");
     await withDatabase(c.env, async (db) =>
-      db.transaction(async (tx) => {
+      transaction(db, async (tx) => {
         const rows = await tx
           .select({ id: tasks.id })
           .from(tasks)
