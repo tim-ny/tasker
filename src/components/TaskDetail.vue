@@ -5,7 +5,7 @@ import type { DateValue } from "reka-ui";
 import { useProjectsStore } from "@/stores/projects";
 import { useTasksStore } from "@/stores/tasks";
 import { localDateKey } from "@/lib/date";
-import type { Priority, TaskDto } from "../../shared/schemas/tasks";
+import type { Priority, Recurrence, TaskDto, TaskUpdateInput } from "../../shared/schemas/tasks";
 
 /**
  * Task editor (spec §4): title, markdown description, status, priority, due
@@ -29,6 +29,8 @@ const task = computed(() => tasks.detailTask);
  */
 const NONE = "__none__";
 
+type RepeatMode = "none" | Recurrence["frequency"];
+
 // Local mirrors — synced from the server copy whenever it changes (each
 // save resolves with the authoritative task, so the fields re-settle).
 const title = ref("");
@@ -42,6 +44,8 @@ const dueTime = shallowRef<Time | undefined>(undefined);         // Time picker 
 const scheduledFor = shallowRef<CalendarDate | undefined>(undefined); // "do date" picker value
 const tagsModel = shallowRef<string[]>([]);
 const projectId = ref(NONE); // NONE = the "Inbox" item
+const repeat = ref<RepeatMode>("none");
+const repeatDays = ref(1);
 const completed = ref(false);
 const saving = ref(false);
 
@@ -62,6 +66,8 @@ function syncFromTask(t: TaskDto | null) {
   scheduledFor.value = t.scheduledFor ? parseDate(t.scheduledFor) : undefined;
   tagsModel.value = t.tags.map((tag) => tag.path);
   projectId.value = t.projectId ?? NONE; // NONE = the "Inbox" item
+  repeat.value = t.recurrence?.frequency ?? "none";
+  repeatDays.value = t.recurrence?.frequency === "after_completion" ? t.recurrence.days : 1;
   completed.value = t.completedAt !== null;
 }
 
@@ -83,6 +89,14 @@ const priorityItems = [
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
   { value: "urgent", label: "Urgent" },
+];
+
+const repeatItems = [
+  { value: "none", label: "Does not repeat" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "after_completion", label: "N days after completion" },
 ];
 
 const projectItems = computed(() => [
@@ -149,6 +163,28 @@ function saveScheduled() {
   void save({ scheduledFor: next });
 }
 
+function saveRepeat() {
+  if (!task.value) return;
+  if (repeat.value === "none") {
+    if (task.value.recurrence === null) return;
+    void save({ recurrence: null });
+    return;
+  }
+
+  const recurrence: Recurrence =
+    repeat.value === "after_completion"
+      ? { frequency: "after_completion", days: Math.max(1, Math.min(3650, Math.trunc(repeatDays.value || 1))) }
+      : { frequency: repeat.value };
+
+  const current = task.value.recurrence;
+  if (JSON.stringify(current) === JSON.stringify(recurrence)) return;
+  void save({ recurrence });
+}
+
+function saveRepeatDays(value: number | null) {
+  repeatDays.value = Math.max(1, Math.min(3650, Math.trunc(value || 1)));
+}
+
 function saveTags(payload?: string[]) {
   if (!task.value) return;
   const next = [
@@ -174,7 +210,9 @@ function saveStatus() {
     if (!task.value) return;
     const next = statusId.value === NONE ? null : statusId.value;
     if (next === task.value.statusId) return;
-    void save({ statusId: next });
+    const patch: TaskUpdateInput = { statusId: next };
+    if (!completed.value) patch.completionDate = localDateKey(new Date());
+    void save(patch);
   });
 }
 
@@ -188,8 +226,11 @@ function savePriority() {
 
 async function toggleCompleted() {
   if (!task.value) return;
+  const markingComplete = !completed.value;
   try {
-    await tasks.patch(task.value.id, { completed: !completed.value });
+    const patch: TaskUpdateInput = { completed: markingComplete };
+    if (markingComplete) patch.completionDate = localDateKey(new Date());
+    await tasks.patch(task.value.id, patch);
   } catch {
     completed.value = task.value.completedAt !== null; // revert the switch
     toast.add({ title: "Could not update the task.", color: "error" });
@@ -208,15 +249,15 @@ async function removeTask() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Task" :ui="{ content: 'sm:max-w-lg' }">
+  <UModal v-model:open="open" title="Task" :dismissible="false" :ui="{ content: 'sm:max-w-lg' }">
     <template #body>
       <div v-if="task" class="space-y-5">
         <!-- Title + completion -->
-        <div class="flex items-start gap-3">
+        <div class="flex items-center gap-3">
           <UCheckbox
             :model-value="completed"
             aria-label="Completed"
-            class="mt-1"
+            class="shrink-0"
             @update:model-value="toggleCompleted"
           />
           <UInput
@@ -263,15 +304,40 @@ async function removeTask() {
         </div>
 
         <!-- Dates -->
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <UFormField label="Due date">
             <UInputDate v-model="dueDate" :range="false" class="w-full" @update:model-value="saveDue" />
           </UFormField>
           <UFormField label="Time (optional)">
             <UInputTime v-model="dueTime" :range="false" class="w-full" @update:model-value="saveDue" />
           </UFormField>
+        </div>
+
+        <!-- Scheduling + recurrence -->
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <UFormField label="Scheduled for">
             <UInputDate v-model="scheduledFor" :range="false" class="w-full" @update:model-value="saveScheduled" />
+          </UFormField>
+          <UFormField label="Repeat">
+            <USelect
+              v-model="repeat"
+              class="w-full"
+              :items="repeatItems"
+              value-key="value"
+              @update:model-value="saveRepeat()"
+            />
+          </UFormField>
+        </div>
+        <div v-if="repeat === 'after_completion'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField label="Days after completion">
+            <UInputNumber
+              :model-value="repeatDays"
+              class="w-full"
+              :min="1"
+              :max="3650"
+              @update:model-value="saveRepeatDays"
+              @blur="saveRepeat()"
+            />
           </UFormField>
         </div>
 

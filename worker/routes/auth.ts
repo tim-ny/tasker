@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { loginSchema } from "../../shared/schemas/auth";
-import { withDatabase } from "../db/client";
+import { withDatabase, withDatabaseRetry } from "../db/client";
 import { authConfig, authEvents } from "../db/schema";
 import type { Env } from "../env";
 import { apiError, INVALID_CREDENTIALS } from "../lib/http";
@@ -42,7 +42,7 @@ export const authRoutes = new Hono<Ctx>()
     const meta = requestMeta(c);
 
     //1. Read auth state on a short-lived connection (spec §3)
-    const config = await withDatabase(c.env, async (db) => {
+    const config = await withDatabaseRetry(c.env, async (db) => {
       const rows = await db.select().from(authConfig).where(eq(authConfig.id, 1)).limit(1);
       return rows[0] ?? null;
     });
@@ -55,7 +55,7 @@ export const authRoutes = new Hono<Ctx>()
 
     // Locked: reject before doing any hashing work; do not increment (spec §3)
     if (isLocked(state, now.getTime())) {
-      await withDatabase(c.env, async (db) => {
+      await withDatabaseRetry(c.env, async (db) => {
         await db.insert(authEvents).values({ eventType: "pin_login", success: false, ...meta });
       });
       // Same generic error for every failure (spec §3)
@@ -70,11 +70,13 @@ export const authRoutes = new Hono<Ctx>()
 
     if (!valid) {
       const next = recordFailure(state, now.getTime());
-      await withDatabase(c.env, async (db) => {
+      await withDatabaseRetry(c.env, async (db) => {
         await db
           .update(authConfig)
           .set({ failedAttempts: next.failedAttempts, lockedUntil: toDate(next.lockedUntil), updatedAt: now })
           .where(eq(authConfig.id, 1));
+      });
+      await withDatabaseRetry(c.env, async (db) => {
         await db.insert(authEvents).values({ eventType: "pin_login", success: false, ...meta });
       });
       // Same generic error for every failure (spec §3)
@@ -84,7 +86,8 @@ export const authRoutes = new Hono<Ctx>()
     //3. Success: clear the lockout, log in, open a session (spec §3)
     const cleared = clearedState();
     const token = generateSessionToken();
-    const expiresAt = await withDatabase(c.env, async (db) => {
+    const tokenHash = await hashSessionToken(token);
+    await withDatabaseRetry(c.env, async (db) => {
       await db
         .update(authConfig)
         .set({
@@ -94,9 +97,13 @@ export const authRoutes = new Hono<Ctx>()
           updatedAt: now,
         })
         .where(eq(authConfig.id, 1));
+    });
+    await withDatabaseRetry(c.env, async (db) => {
       await db.insert(authEvents).values({ eventType: "pin_login", success: true, ...meta });
+    });
+    const expiresAt = await withDatabaseRetry(c.env, async (db) => {
       return createSession(db, {
-        tokenHash: await hashSessionToken(token),
+        tokenHash,
         method: "pin",
         userAgent: meta.userAgent,
         ipAddress: meta.ipAddress,

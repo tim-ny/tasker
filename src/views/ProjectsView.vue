@@ -146,6 +146,7 @@ async function createSpace() {
       v-model:open="showProjectModal"
       title="New project"
       description="Projects mint their own key, e.g. APP-12."
+      :dismissible="false"
     >
       <template #body>
         <UForm class="space-y-4" @submit="createProject">
@@ -182,6 +183,7 @@ async function createSpace() {
       v-model:open="showSpaceModal"
       title="New space"
       description="A space groups projects by life area, e.g. Work, Personal."
+      :dismissible="false"
     >
       <template #body>
         <UForm class="space-y-4" @submit="createSpace">

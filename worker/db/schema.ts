@@ -146,10 +146,20 @@ export const projects = pgTable("projects", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const recurrenceRules = pgTable("recurrence_rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  rrule: text("rrule").notNull(),
+  mode: text("mode").$type<"fixed" | "after_completion">().notNull().default("fixed"),
+  timezone: text("timezone"),
+  endsOn: date("ends_on"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
   projectId: uuid("project_id").references(() => projects.id),
   number: integer("number"),
+  recurrenceId: uuid("recurrence_id").references(() => recurrenceRules.id),
   statusId: uuid("status_id").references(() => statuses.id),
   title: text("title").notNull(),
   contentMd: text("content_md"),

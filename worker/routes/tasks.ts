@@ -6,6 +6,7 @@ import {
   taskCreateSchema,
   taskListQuerySchema,
   taskUpdateSchema,
+  type Recurrence,
   type TagDto,
   type TaskDto,
 } from "../../shared/schemas/tasks";
@@ -13,6 +14,7 @@ import { withDatabase, type Db } from "../db/client";
 import {
   activityLog,
   projects,
+  recurrenceRules,
   statuses,
   taggings,
   tags,
@@ -25,6 +27,7 @@ import {
 import type { Env } from "../env";
 import { logActivity } from "../lib/activity";
 import { badRequest, notFound, RouteError } from "../lib/http";
+import { nextOccurrenceSchedule, recurrenceFromRule, recurrenceToRule } from "../lib/recurrence";
 import { rankAtEnd } from "../lib/rank";
 import type { AuthVariables } from "../middleware/auth";
 
@@ -77,7 +80,7 @@ async function loadTagsFor(db: Db, taskIds: string[]): Promise<Map<string, TagDt
   return map;
 }
 
-function toDto(row: TaskRow, tagList: TagDto[]): TaskDto {
+function toDto(row: TaskRow, tagList: TagDto[], recurrence: Recurrence | null): TaskDto {
   const t = row.t;
   return {
     id: t.id,
@@ -92,6 +95,7 @@ function toDto(row: TaskRow, tagList: TagDto[]): TaskDto {
     dueAt: t.dueAt?.toISOString() ?? null,
     dueHasTime: t.dueHasTime,
     scheduledFor: t.scheduledFor,
+    recurrence,
     isPinned: t.isPinned,
     completedAt: t.completedAt?.toISOString() ?? null,
     number: t.number,
@@ -107,7 +111,27 @@ async function toTaskDtos(db: Db, rows: TaskRow[]): Promise<TaskDto[]> {
     db,
     rows.map((r) => r.t.id),
   );
-  return rows.map((r) => toDto(r, tagMap.get(r.t.id) ?? []));
+
+  const recurrenceIds = [...new Set(rows.map((r) => r.t.recurrenceId).filter((id): id is string => id !== null))];
+  const recurrenceMap = new Map<string, Recurrence>();
+  if (recurrenceIds.length > 0) {
+    const rules = await db
+      .select({ id: recurrenceRules.id, rrule: recurrenceRules.rrule, mode: recurrenceRules.mode })
+      .from(recurrenceRules)
+      .where(inArray(recurrenceRules.id, recurrenceIds));
+    for (const rule of rules) {
+      const recurrence = recurrenceFromRule(rule.rrule, rule.mode);
+      if (recurrence) recurrenceMap.set(rule.id, recurrence);
+    }
+  }
+
+  return rows.map((r) =>
+    toDto(
+      r,
+      tagMap.get(r.t.id) ?? [],
+      r.t.recurrenceId ? (recurrenceMap.get(r.t.recurrenceId) ?? null) : null,
+    ),
+  );
 }
 
 async function loadTask(db: Db, id: string): Promise<TaskDto | null> {
@@ -199,6 +223,13 @@ async function getProject(db: Db, id: string, includeArchived: boolean) {
   return rows[0] ?? null;
 }
 
+async function createRecurrenceRule(db: Db, recurrence: Recurrence): Promise<string> {
+  const inserted = await db.insert(recurrenceRules).values(recurrenceToRule(recurrence)).returning({ id: recurrenceRules.id });
+  const id = inserted[0]?.id;
+  if (!id) throw new RouteError(500, "internal", "Internal server error.");
+  return id;
+}
+
 /** Find-or-create tags by path; returns tag ids in input order. */
 async function resolveTags(db: Db, paths: string[]): Promise<string[]> {
   const unique = [...new Set(paths.map((p) => p.trim()).filter(Boolean))];
@@ -228,6 +259,72 @@ async function replaceTags(db: Db, taskId: string, paths: string[]): Promise<voi
       tagIds.map((tagId) => ({ tagId, entityType: "task" as const, entityId: taskId })),
     );
   }
+}
+
+async function createNextOccurrence(
+  db: Db,
+  originalId: string,
+  source: {
+    title: string;
+    contentMd: string | null;
+    priority: Task["priority"];
+    projectId: string | null;
+    scheduledFor: string | null;
+    dueAt: Date | null;
+    dueHasTime: boolean;
+  },
+  recurrenceId: string,
+  recurrence: Recurrence,
+  completedAt: Date,
+  completionDate: string,
+): Promise<void> {
+  const schedule = nextOccurrenceSchedule(
+    { scheduledFor: source.scheduledFor, dueAt: source.dueAt },
+    recurrence,
+    completedAt,
+    completionDate,
+  );
+  const project = source.projectId ? await getProject(db, source.projectId, true) : null;
+  const statusId = project?.workflowId ? await firstStatus(db, project.workflowId, "todo") : null;
+  const number = project ? await mintTaskNumber(db, project.id) : null;
+  const rank = await endRank(db, source.projectId, statusId);
+
+  const inserted = await db
+    .insert(tasks)
+    .values({
+      projectId: source.projectId,
+      number,
+      statusId,
+      recurrenceId,
+      title: source.title,
+      contentMd: source.contentMd,
+      priority: source.priority,
+      scheduledFor: schedule.scheduledFor,
+      dueAt: schedule.dueAt,
+      dueHasTime: source.dueHasTime,
+      rank,
+    })
+    .returning({ id: tasks.id });
+  const nextId = inserted[0]?.id;
+  if (!nextId) throw new RouteError(500, "internal", "Internal server error.");
+
+  const currentTags = await db
+    .select({ tagId: taggings.tagId })
+    .from(taggings)
+    .where(and(eq(taggings.entityType, "task"), eq(taggings.entityId, originalId)));
+  if (currentTags.length > 0) {
+    await db.insert(taggings).values(
+      currentTags.map((tag) => ({ tagId: tag.tagId, entityType: "task" as const, entityId: nextId })),
+    );
+  }
+
+  await logActivity(db, {
+    entityType: "task",
+    entityId: nextId,
+    action: "created",
+    newValue: { title: source.title },
+    source: "recurrence",
+  });
 }
 
 /** Atomic bump of the project's task counter; returns the minted number. */
@@ -374,6 +471,7 @@ export const taskRoutes = new Hono<Ctx>()
 
         const number = project ? await mintTaskNumber(tx, project.id) : null;
         const rank = await endRank(tx, input.projectId ?? null, statusId);
+        const recurrenceId = input.recurrence ? await createRecurrenceRule(tx, input.recurrence) : null;
 
         const inserted = await tx
           .insert(tasks)
@@ -381,6 +479,7 @@ export const taskRoutes = new Hono<Ctx>()
             projectId: input.projectId ?? null,
             number,
             statusId,
+            recurrenceId,
             title: input.title,
             contentMd: input.contentMd ?? null,
             priority: input.priority,
@@ -476,6 +575,20 @@ export const taskRoutes = new Hono<Ctx>()
           note("scheduledFor", task.scheduledFor, patch.scheduledFor);
         }
 
+        if (patch.recurrence !== undefined) {
+          if (patch.recurrence === null) {
+            if (task.recurrenceId !== null) {
+              set.recurrenceId = null;
+              note("recurrence", task.recurrenceId, null);
+            }
+          } else {
+            // Copy-on-write: neither earlier/later occurrences nor another
+            // reference may have their repeat schedule changed accidentally.
+            set.recurrenceId = await createRecurrenceRule(tx, patch.recurrence);
+            note("recurrence", task.recurrenceId, patch.recurrence);
+          }
+        }
+
         // — project move: re-mint number, re-scope status & rank —
         const projectChanged = patch.projectId !== undefined && patch.projectId !== task.projectId;
         if (projectChanged) {
@@ -501,6 +614,7 @@ export const taskRoutes = new Hono<Ctx>()
 
         // — explicit status: validate against the (new) workflow and keep
         // completedAt in sync, unless `completed` decides it below —
+        let completing = patch.completed === true && task.completedAt === null;
         if (patch.statusId !== undefined) {
           const nextProjectId = set.projectId !== undefined ? set.projectId : task.projectId;
           const nextProject = nextProjectId ? await getProject(tx, nextProjectId, true) : null;
@@ -515,6 +629,7 @@ export const taskRoutes = new Hono<Ctx>()
               const status = await getStatus(tx, validated);
               if (status?.category === "done" && task.completedAt === null) {
                 set.completedAt = now;
+                completing = true;
                 note("completedAt", null, now, "completed");
               } else if (status && status.category !== "done" && task.completedAt !== null) {
                 set.completedAt = null;
@@ -526,9 +641,8 @@ export const taskRoutes = new Hono<Ctx>()
 
         // — completion ↔ status alignment (spec §4) —
         if (patch.completed !== undefined && patch.completed !== (task.completedAt !== null)) {
-          const completing = patch.completed;
-          set.completedAt = completing ? now : null;
-          note("completedAt", task.completedAt, set.completedAt, completing ? "completed" : undefined);
+          set.completedAt = patch.completed ? now : null;
+          note("completedAt", task.completedAt, set.completedAt, patch.completed ? "completed" : undefined);
 
           const effectiveStatusId = set.statusId !== undefined ? set.statusId : task.statusId;
           const flowProjectId = set.projectId !== undefined ? set.projectId : task.projectId;
@@ -572,6 +686,41 @@ export const taskRoutes = new Hono<Ctx>()
         if (Object.keys(set).length > 0) {
           await tx.update(tasks).set({ ...set, updatedAt: now }).where(eq(tasks.id, id));
         }
+
+        if (completing) {
+          const recurrenceId = set.recurrenceId !== undefined ? set.recurrenceId : task.recurrenceId;
+          if (recurrenceId) {
+            const recurrenceRows = await tx
+              .select({ rrule: recurrenceRules.rrule, mode: recurrenceRules.mode })
+              .from(recurrenceRules)
+              .where(eq(recurrenceRules.id, recurrenceId))
+              .limit(1);
+            const recurrenceRow = recurrenceRows[0];
+            const recurrence = recurrenceRow ? recurrenceFromRule(recurrenceRow.rrule, recurrenceRow.mode) : null;
+            if (recurrence) {
+              const scheduledFor = set.scheduledFor !== undefined ? set.scheduledFor : task.scheduledFor;
+              const dueAt = set.dueAt !== undefined ? set.dueAt : task.dueAt;
+              await createNextOccurrence(
+                tx,
+                id,
+                {
+                  title: set.title ?? task.title,
+                  contentMd: set.contentMd !== undefined ? set.contentMd : task.contentMd,
+                  priority: set.priority ?? task.priority,
+                  projectId: set.projectId !== undefined ? set.projectId : task.projectId,
+                  scheduledFor: scheduledFor ?? null,
+                  dueAt: dueAt ? new Date(dueAt) : null,
+                  dueHasTime: set.dueHasTime ?? task.dueHasTime,
+                },
+                recurrenceId,
+                recurrence,
+                now,
+                patch.completionDate ?? now.toISOString().slice(0, 10),
+              );
+            }
+          }
+        }
+
         for (const change of changes) {
           await logActivity(tx, {
             entityType: "task",

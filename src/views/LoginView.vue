@@ -9,6 +9,10 @@ const auth = useAuthStore();
 
 const pin = ref("");
 
+function onPinInput(value: string | number | null) {
+  pin.value = String(value ?? "").replace(/\D/g, "");
+}
+
 async function submit() {
   if (!pin.value || auth.busy) return;
   try {
@@ -43,12 +47,15 @@ async function submitPasskey() {
 
       <UFormField label="PIN">
         <UInput
-          v-model="pin"
+          :model-value="pin"
           type="password"
           class="w-full"
+          inputmode="numeric"
+          pattern="[0-9]*"
           autocomplete="current-password"
-          placeholder="••••••"
+          placeholder="••••"
           autofocus
+          @update:model-value="onPinInput"
         />
       </UFormField>
 

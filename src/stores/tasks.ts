@@ -91,7 +91,7 @@ export const useTasksStore = defineStore("tasks", {
     applyLocal(id: string, patch: TaskUpdateInput) {
       const defined: Record<string, unknown> = {};
       for (const [field, value] of Object.entries(patch)) {
-        if (field === "completed" || field === "tags" || value === undefined) continue;
+        if (field === "completed" || field === "completionDate" || field === "tags" || value === undefined) continue;
         defined[field] = value;
       }
       const completed = patch.completed;

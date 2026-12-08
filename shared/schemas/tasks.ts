@@ -10,6 +10,18 @@ export type Priority = z.infer<typeof prioritySchema>;
 
 export type StatusCategory = "todo" | "in_progress" | "done";
 
+/** Repeat schedule for a recurring task. `after_completion.days` counts calendar days. */
+export const recurrenceSchema = z.discriminatedUnion("frequency", [
+  z.object({ frequency: z.literal("daily") }),
+  z.object({ frequency: z.literal("weekly") }),
+  z.object({ frequency: z.literal("monthly") }),
+  z.object({
+    frequency: z.literal("after_completion"),
+    days: z.number().int().min(1).max(3650),
+  }),
+]);
+export type Recurrence = z.infer<typeof recurrenceSchema>;
+
 const isoDateTime = z.iso.datetime({ offset: true });
 const isoDate = z.iso.date();
 
@@ -26,6 +38,8 @@ export const taskCreateSchema = z.object({
   dueHasTime: z.boolean().default(false),
   /** The day I plan to work on it ("do date"), a plain calendar date. */
   scheduledFor: isoDate.nullish(),
+  /** Repeat schedule; null/omitted creates a one-off task. */
+  recurrence: recurrenceSchema.nullish(),
   /** Tag paths (e.g. `errands` or `work/clients/acme`); created on demand. */
   tags: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
 });
@@ -45,8 +59,11 @@ export const taskUpdateSchema = z.object({
   dueAt: isoDateTime.nullish(),
   dueHasTime: z.boolean().optional(),
   scheduledFor: isoDate.nullish(),
+  recurrence: recurrenceSchema.nullish(),
   isPinned: z.boolean().optional(),
   completed: z.boolean().optional(),
+  /** Owner's local calendar date used to schedule `after_completion` repeats. */
+  completionDate: isoDate.optional(),
   tags: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
 });
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
@@ -121,6 +138,7 @@ export interface TaskDto {
   dueAt: string | null;
   dueHasTime: boolean;
   scheduledFor: string | null;
+  recurrence: Recurrence | null;
   isPinned: boolean;
   completedAt: string | null;
   number: number | null;
